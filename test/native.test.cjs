@@ -27,8 +27,9 @@ test('macOS universal components load and share a validated, atomic preference',
   const assets = path.join(root, 'images');
   fs.mkdirSync(assets);
   const longID = 'x'.repeat(128);
-  const ids = ['spring', longID, ...Array.from({ length: 48 }, (_, i) => `theme-${i}`)];
+  const ids = ['spring', 'spring-macos', longID, ...Array.from({ length: 47 }, (_, i) => `theme-${i}`)];
   for (const id of [...ids, 'default']) fs.writeFileSync(path.join(assets, `${id}.png`), png);
+  run('/usr/bin/sips', ['-z', '4', '4', path.join(assets, 'spring-macos.png')]);
   fs.writeFileSync(path.join(assets, 'notes.txt'), 'ignored');
 
   const output = path.join(root, 'output');

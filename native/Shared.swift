@@ -5,7 +5,8 @@ struct IconChoice: Equatable {
     var isDefault: Bool { rawValue == "default" }
 
     func image(in bundle: Bundle) -> NSImage? {
-        guard let url = bundle.url(forResource: rawValue, withExtension: "png"),
+        // Bundle resource lookup can substitute a different ID like "spring-macos".
+        guard let url = bundle.resourceURL?.appendingPathComponent(rawValue + ".png"),
               let image = NSImage(contentsOf: url), image.isValid else { return nil }
         return image
     }

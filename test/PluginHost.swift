@@ -34,6 +34,10 @@ waitFor {
     guard let image = (tile.contentView as? NSImageView)?.image else { return false }
     return image !== originalImage
 }
+let spring = (tile.contentView as! NSImageView).image!
+precondition(spring.representations.first?.pixelsWide == 1, "spring-macos overrode spring")
+try change(to: "spring-macos")
+waitFor { (tile.contentView as? NSImageView)?.image?.representations.first?.pixelsWide == 4 }
 try change(to: "default")
 waitFor { tile.contentView == nil }
 instance.setDockTile(nil)
