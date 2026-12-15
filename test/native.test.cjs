@@ -1,0 +1,79 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { execFileSync, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const test = require('node:test');
+const { PLUGIN, HELPER } = require('../lib/layout.cjs');
+
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jY1sAAAAASUVORK5CYII=',
+  'base64'
+);
+const run = (command, args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
+
+test('macOS universal components load and share a validated, atomic preference', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'app icon native '));
+  const bundleId = `ai.test.icon-${randomUUID()}`;
+  const support = path.join(os.homedir(), 'Library', 'Application Support', bundleId);
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(support, { recursive: true, force: true }));
+  const assets = path.join(root, 'images');
+  fs.mkdirSync(assets);
+  for (const id of ['blue', 'purple', 'default']) fs.writeFileSync(path.join(assets, `${id}.png`), png);
+
+  const output = path.join(root, 'output');
+  run(process.execPath, [path.resolve(__dirname, '../bin/build.cjs'), '--app-id', bundleId,
+    '--icons', assets, '--out', output]);
+  const contents = path.join(root, 'Fixture.app', 'Contents');
+  const plugin = path.join(contents, 'PlugIns', PLUGIN);
+  const helper = path.join(contents, 'Helpers', HELPER);
+  fs.mkdirSync(path.dirname(plugin), { recursive: true });
+  fs.mkdirSync(path.dirname(helper), { recursive: true });
+  fs.renameSync(path.join(output, PLUGIN), plugin);
+  fs.renameSync(path.join(output, HELPER), helper);
+
+  const pluginExecutable = path.join(plugin, 'Contents', 'MacOS', 'IconTile');
+  for (const executable of [pluginExecutable, helper]) {
+    assert.deepEqual(new Set(run('/usr/bin/lipo', ['-archs', executable]).split(/\s+/)),
+      new Set(['arm64', 'x86_64']));
+  }
+  run('/usr/bin/codesign', ['--force', '--sign', '-', plugin]);
+  run('/usr/bin/codesign', ['--verify', '--strict', plugin]);
+  const plist = path.join(contents, 'Info.plist');
+  function writePlist(appId = bundleId) {
+    fs.writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>${appId}</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSDockTilePlugIn</key><string>${PLUGIN}</string>
+</dict></plist>`);
+    run('/usr/bin/plutil', ['-convert', 'binary1', plist]);
+  }
+  writePlist();
+  assert.equal(run(helper, ['get']), '');
+  assert.equal(fs.existsSync(support), false);
+  assert.equal(spawnSync(helper, ['set', '../other.png', '--dock-only']).status, 64);
+  assert.equal(fs.existsSync(support), false);
+  assert.equal(run(helper, ['set', 'blue', '--dock-only']), '');
+  assert.equal(run(helper, ['get']), 'blue');
+
+  const selection = path.join(support, 'AppIcon', 'selection.txt');
+  const host = path.join(__dirname, 'PluginHost.swift');
+  const child = path.join(root, 'PluginHost');
+  run('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', host, '-o', child]);
+  assert.equal(run(child, [plugin, helper, 'blue']), 'plug-in rendered, observed changes, and reset');
+  assert.equal(run(helper, ['get']), 'default');
+  fs.writeFileSync(selection, 'purple\n');
+  assert.equal(run(helper, ['get']), '');
+  fs.chmodSync(selection, 0);
+  assert.equal(spawnSync(helper, ['get']).status, 74);
+  fs.chmodSync(selection, 0o600);
+  writePlist('ai.test.wrong');
+  assert.equal(spawnSync(helper, ['get']).status, 65);
+});

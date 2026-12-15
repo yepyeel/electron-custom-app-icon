@@ -1,0 +1,35 @@
+{
+  "name": "electron-custom-app-icon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Persistent macOS app icons for packaged Electron apps",
+  "license": "UNLICENSED",
+  "repository": "github:yepyeel/electron-custom-app-icon",
+  "keywords": ["electron", "macos", "dock", "finder", "app-icon"],
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.cjs" },
+    "./electron-builder": {
+      "types": "./electron-builder.d.ts",
+      "default": "./electron-builder.cjs"
+    }
+  },
+  "bin": {
+    "electron-custom-app-icon": "./bin/build.cjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "native/",
+    "index.cjs",
+    "index.d.ts",
+    "electron-builder.cjs",
+    "electron-builder.d.ts"
+  ],
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "test": "node --test",
+    "test:macos": "node --test --test-name-pattern='macOS' test/native.test.cjs"
+  }
+}
