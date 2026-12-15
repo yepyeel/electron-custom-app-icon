@@ -6,7 +6,13 @@ Persist a choice of `blue`, `purple`, or `default` in a directly distributed mac
 
 Build on macOS with Node.js ≥22.12 and Xcode or the Xcode Command Line Tools. The native binaries target macOS 12 or newer; the consuming app must also meet its Electron version's minimum. The build defaults to universal arm64/x86_64 (`--arch arm64` and `--arch x64` are available). The package has no runtime dependencies apart from the host app's Electron.
 
-Until a registry release, run `npm pack` in the checkout and install the resulting tarball as a **production** dependency of your Electron app. Supply three PNGs in an `icons/` directory: `blue.png` and `purple.png` for the custom choices and `default.png` for the running app's reset. A transparent 1024 × 1024 PNG per option is recommended. Keep the original application icon in the usual electron-builder `mac.icon` configuration.
+Install as a **production** dependency of your Electron app:
+
+```sh
+npm install electron-custom-app-icon
+```
+
+Supply three PNGs in an `icons/` directory: `blue.png` and `purple.png` for the custom choices and `default.png` for the running app's reset. A transparent 1024 × 1024 PNG per option is recommended. Keep the original application icon in the usual electron-builder `mac.icon` configuration.
 
 From the consuming app, build the native components into a new directory. Use exactly the same `--app-id` as the packaged app's `CFBundleIdentifier` (normally electron-builder's `appId`).
 
@@ -64,4 +70,8 @@ Verify against an installed, signed build on each supported macOS version and ar
 
 ## Development
 
-Run `npm test` and `npm pack --dry-run`. On macOS, the tests build both slices and load the plug-in in a test AppKit host; this is not a substitute for verifying the pinned tile in the actual Dock. The package is marked private until an open-source license and release are selected.
+Run `npm test` and `npm pack --dry-run`. On macOS, the tests build both slices and load the plug-in in a test AppKit host; this is not a substitute for verifying the pinned tile in the actual Dock.
+
+## License
+
+[MIT](LICENSE)
