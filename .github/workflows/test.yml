@@ -18,8 +18,16 @@ jobs:
       - run: npm test
       - run: npm pack --dry-run
   macos:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     steps:
+      - name: Record macOS version and architecture
+        run: |
+          sw_vers
+          uname -m
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
