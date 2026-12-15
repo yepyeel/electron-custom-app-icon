@@ -1,10 +1,12 @@
 {
   "name": "electron-custom-app-icon",
   "version": "0.1.0",
-  "private": true,
   "description": "Persistent macOS app icons for packaged Electron apps",
-  "license": "UNLICENSED",
-  "repository": "github:yepyeel/electron-custom-app-icon",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yepyeel/electron-custom-app-icon.git"
+  },
   "keywords": ["electron", "macos", "dock", "finder", "app-icon"],
   "main": "./index.cjs",
   "types": "./index.d.ts",
@@ -16,7 +18,7 @@
     }
   },
   "bin": {
-    "electron-custom-app-icon": "./bin/build.cjs"
+    "electron-custom-app-icon": "bin/build.cjs"
   },
   "files": [
     "bin/",
