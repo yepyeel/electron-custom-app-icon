@@ -1,10 +1,12 @@
 # electron-custom-app-icon
 
-Change the Dock icon of a packaged Electron app on macOS. The running app updates its own icon. When the app quits, a native plug-in displays the saved icon in the pinned Dock tile if macOS loads the plug-in. Finder icons stay unchanged by default.
+Let users choose a Dock icon for your Electron app on macOS and keep their choice across launches.
+
+The Electron main process changes the icon while the app runs. After the app quits, a native Swift plug-in can show the saved icon in the pinned Dock tile when macOS loads the plug-in. You can also sync the icon to Finder, but that option is off by default.
 
 ## Installation
 
-From your Electron project root, install the package as a **production dependency**:
+From your Electron project root, install [electron-custom-app-icon from npm](https://www.npmjs.com/package/electron-custom-app-icon) as a **production dependency**:
 
 ```sh
 npm install electron-custom-app-icon
