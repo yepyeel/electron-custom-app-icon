@@ -3,12 +3,14 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createManager, createQueue } = require('../lib/manager.cjs');
+const { validateCatalog } = require('../lib/layout.cjs');
 const { electronBuilderMacOptions } = require('../electron-builder.cjs');
 
 function setup({ finder = false, enqueue = createQueue() } = {}) {
   const log = [];
   let saved = null;
   const dependencies = {
+    readCatalog: async () => JSON.stringify(['blue', 'purple', 'default']),
     app: {
       isPackaged: true,
       dock: { setIcon: (image) => log.push(['Dock', image.path.split('/').at(-1)]) },
@@ -27,6 +29,26 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
   };
   return { log, dependencies, icon: createManager(dependencies), save: (id) => { saved = id; } };
 }
+
+test('catalog rejects ambiguous, missing or path-like entries', () => {
+  assert.throws(() => validateCatalog(['spring']), /default.png/);
+  assert.throws(() => validateCatalog(['default', 'Spring', 'spring']), /Duplicate/);
+  for (const id of ['../file', 'bad\n', '', 'x'.repeat(129), null]) {
+    assert.throws(() => validateCatalog(['default', id]), TypeError);
+  }
+});
+
+test('only registered IDs can reach the helper or be restored', async () => {
+  const { icon, save, log } = setup();
+  const choices = await icon.list();
+  choices.push('unknown');
+  for (const id of ['unknown', 'Blue', 'constructor', {}, null]) {
+    await assert.rejects(icon.set(id), TypeError);
+  }
+  assert.deepEqual(log, []);
+  save('../file');
+  await assert.rejects(icon.init(), /Unexpected response/);
+});
 
 test('first launch and a persisted default do not write or update the running Dock', async () => {
   const { icon, log, save } = setup({ finder: true });

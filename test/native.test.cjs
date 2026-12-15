@@ -8,6 +8,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const test = require('node:test');
 const { PLUGIN, HELPER } = require('../lib/layout.cjs');
+const { createManager, createQueue } = require('../lib/manager.cjs');
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jY1sAAAAASUVORK5CYII=',
@@ -17,7 +18,7 @@ const run = (command, args) => execFileSync(command, args, { encoding: 'utf8' })
 
 test('macOS universal components load and share a validated, atomic preference', {
   skip: process.platform !== 'darwin',
-}, (t) => {
+}, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'app icon native '));
   const bundleId = `ai.test.icon-${randomUUID()}`;
   const support = path.join(os.homedir(), 'Library', 'Application Support', bundleId);
@@ -25,7 +26,10 @@ test('macOS universal components load and share a validated, atomic preference',
   t.after(() => fs.rmSync(support, { recursive: true, force: true }));
   const assets = path.join(root, 'images');
   fs.mkdirSync(assets);
-  for (const id of ['blue', 'purple', 'default']) fs.writeFileSync(path.join(assets, `${id}.png`), png);
+  const longID = 'x'.repeat(128);
+  const ids = ['spring', longID, ...Array.from({ length: 48 }, (_, i) => `theme-${i}`)];
+  for (const id of [...ids, 'default']) fs.writeFileSync(path.join(assets, `${id}.png`), png);
+  fs.writeFileSync(path.join(assets, 'notes.txt'), 'ignored');
 
   const output = path.join(root, 'output');
   run(process.execPath, [path.resolve(__dirname, '../bin/build.cjs'), '--app-id', bundleId,
@@ -60,17 +64,36 @@ test('macOS universal components load and share a validated, atomic preference',
   assert.equal(fs.existsSync(support), false);
   assert.equal(spawnSync(helper, ['set', '../other.png', '--dock-only']).status, 64);
   assert.equal(fs.existsSync(support), false);
-  assert.equal(run(helper, ['set', 'blue', '--dock-only']), '');
-  assert.equal(run(helper, ['get']), 'blue');
+  assert.equal(spawnSync(helper, ['set', 'blue', '--dock-only']).status, 64);
+  const dock = [];
+  const icon = createManager({
+    app: { isPackaged: true, whenReady: async () => {}, dock: { setIcon: image => dock.push(image.id) } },
+    nativeImage: { createFromPath: file => ({ id: path.basename(file, '.png'), isEmpty: () => !fs.existsSync(file) }) },
+    resourcesPath: path.join(contents, 'Resources'),
+    enqueue: createQueue(),
+    run: async (file, args) => ({ stdout: run(file, args) })
+  });
+  assert.deepEqual((await icon.list()).sort(), [...ids].sort());
+  for (const id of ids) {
+    await icon.set(id);
+    assert.equal(await icon.get(), id);
+  }
+  assert.deepEqual(dock, ids);
+  await icon.reset();
+  assert.equal(await icon.get(), 'default');
+  await icon.set(longID);
+  assert.equal((await icon.init()).id, longID);
 
   const selection = path.join(support, 'AppIcon', 'selection.txt');
   const host = path.join(__dirname, 'PluginHost.swift');
   const child = path.join(root, 'PluginHost');
   run('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', host, '-o', child]);
-  assert.equal(run(child, [plugin, helper, 'blue']), 'plug-in rendered, observed changes, and reset');
+  assert.equal(run(child, [plugin, helper]), 'plug-in rendered, observed changes, and reset');
   assert.equal(run(helper, ['get']), 'default');
-  fs.writeFileSync(selection, 'purple\n');
-  assert.equal(run(helper, ['get']), '');
+  for (const stale of ['purple', 'spring\n', longID + 'x']) {
+    fs.writeFileSync(selection, stale);
+    assert.equal(await icon.get(), null);
+  }
   fs.chmodSync(selection, 0);
   assert.equal(spawnSync(helper, ['get']).status, 74);
   fs.chmodSync(selection, 0o600);
