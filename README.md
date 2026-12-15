@@ -1,26 +1,46 @@
 # electron-custom-app-icon
 
-Persist a choice of `blue`, `purple`, or `default` in a directly distributed macOS Electron app. The main process updates the running Dock tile; a native Dock tile plug-in supplies the pinned tile when the app is closed, if macOS loads it. Finder synchronization is optional and off by default.
+Let users choose a Dock icon for your Electron app on macOS and keep their choice across launches.
 
-## Setup
+The Electron main process changes the icon while the app runs. After the app quits, a native Swift plug-in can show the saved icon in the pinned Dock tile when macOS loads the plug-in. You can also sync the icon to Finder, but that option is off by default.
 
-Build on macOS with Node.js ≥22.12 and Xcode or the Xcode Command Line Tools. The native binaries target macOS 12 or newer; the consuming app must also meet its Electron version's minimum. The build defaults to universal arm64/x86_64 (`--arch arm64` and `--arch x64` are available). The package has no runtime dependencies apart from the host app's Electron.
+## Installation
 
-Install as a **production** dependency of your Electron app:
+From your Electron project root, install [electron-custom-app-icon from npm](https://www.npmjs.com/package/electron-custom-app-icon) as a **production dependency**:
 
 ```sh
 npm install electron-custom-app-icon
 ```
 
-Supply three PNGs in an `icons/` directory: `blue.png` and `purple.png` for the custom choices and `default.png` for the running app's reset. A transparent 1024 × 1024 PNG per option is recommended. Keep the original application icon in the usual electron-builder `mac.icon` configuration.
+- **Build:** macOS, Node.js 22.12 or later, and Xcode or the Xcode Command Line Tools.
+- **Runtime:** macOS 12 or later, subject to your Electron version's minimum.
+- **Distribution:** Direct distribution only. App Sandbox and Mac App Store builds are not supported.
 
-From the consuming app, build the native components into a new directory. Use exactly the same `--app-id` as the packaged app's `CFBundleIdentifier` (normally electron-builder's `appId`).
+## Usage
+
+### 1. Prepare the icons
+
+Create an `icons/` directory in your project. Use transparent 1024 × 1024 PNGs for best results.
+
+| File | Purpose |
+| --- | --- |
+| `icons/blue.png` | Custom icon for `blue` |
+| `icons/purple.png` | Custom icon for `purple` |
+| `icons/default.png` | Running Dock icon after reset; match your app's original icon |
+
+### 2. Build the native components
+
+Replace `com.example.IconDemo` in both examples below with your packaged app's `CFBundleIdentifier` (electron-builder's `appId`).
 
 ```sh
 npx electron-custom-app-icon --app-id com.example.IconDemo --icons ./icons --out ./native-icon
 ```
 
-Merge the build output into your electron-builder configuration **before signing**:
+The output directory must not already exist. The default build includes Apple Silicon and Intel. For a single architecture, add `--arch arm64` or `--arch x64`.
+
+### 3. Configure electron-builder
+
+Keep your original `.icns` file and include the native components **before signing**:
 
 ```js
 // electron-builder.config.cjs — pass with --config electron-builder.config.cjs
@@ -38,23 +58,48 @@ module.exports = {
 
 If you already set `mac.extraFiles` or `mac.extendInfo`, merge their entries rather than replacing either setting. The output places the plug-in and its three PNGs in `Contents/PlugIns/ElectronCustomAppIcon.docktileplugin` and the helper in `Contents/Helpers/electron-custom-app-icon`. Do not put them in `app.asar`.
 
-## Electron main process
+### 4. Restore the icon at startup
+
+Use the manager in the **main process of a packaged macOS app**. The methods wait for Electron readiness. Finish initialization before enabling your icon picker.
 
 ```js
 import { createAppIconManager } from 'electron-custom-app-icon';
 
-const appIcon = createAppIconManager(); // or { finder: true } with the user's consent
-
-// Wait for this before enabling the icon picker.
+const appIcon = createAppIconManager();
 await appIcon.init();
-const selection = await appIcon.get();
-const result = await appIcon.set('purple');
+const selection = await appIcon.get(); // null if no valid choice is saved
+```
+
+For CommonJS, use `const { createAppIconManager } = require('electron-custom-app-icon')` and run the asynchronous calls inside an async function.
+
+### 5. Change or reset the icon
+
+Call one of these methods in response to a user action, not on every launch:
+
+```js
+// When the user chooses purple:
+const result = await appIcon.set('purple'); // { id: 'purple', finderUpdated: null }
+```
+
+```js
+// When the user chooses the original icon:
 await appIcon.reset();
 ```
 
-CommonJS consumers can use `require('electron-custom-app-icon')` and call the methods inside an async function. All methods wait for Electron readiness and only work in a packaged macOS app's main process. Call `init()` on startup: without a saved custom choice it does nothing. It never writes a preference or clears Finder on first launch. Use `get()` to populate the picker (`null` means there is no valid selection; read errors reject the promise).
+## API
 
-`set()` and `reset()` return `{ id, finderUpdated }`. For Finder, `true` means macOS accepted the request, `false` means Finder failed but the selection and running Dock update succeeded, and `null` means Finder was not attempted. `init()` returns the same shape when it restores a custom choice, otherwise `null`. Calling `reset()` again retries a failed Finder reset. A timed-out `set()` rejects even if the helper had time to persist the selection: inspect `error.savedSelection` if present, or call `get()`, before deciding whether to retry.
+| Method | Behavior |
+| --- | --- |
+| `init()` | Restores a saved custom choice and returns its result. Otherwise returns `null` without writing a preference or changing Finder. |
+| `get()` | Returns `'blue'`, `'purple'`, `'default'`, or `null` if no valid selection exists. Read errors reject the promise. |
+| `set(id)` | Saves one of the three IDs, updates the running Dock tile, and returns `{ id, finderUpdated }`. |
+| `reset()` | Equivalent to `set('default')`. Call again to retry a failed Finder reset. |
+
+To also update Finder, use `createAppIconManager({ finder: true })` with the user's consent. **This can affect signature verification and remove a user-set icon on reset.** See [Persistence and release checks](#persistence-and-release-checks).
+
+`finderUpdated` is `true` if macOS accepted the change, `false` if Finder failed but the selection and running Dock update succeeded, or `null` if Finder was not attempted.
+
+A timed-out `set()` rejects even if the helper saved the selection. Check `error.savedSelection` if present, or call `get()`, before retrying.
 
 The queue serializes operations within the main process; use Electron's single-instance lock if your app can otherwise run multiple main processes at once. If using a renderer settings screen, allow only the three IDs through a narrow preload API, verify the IPC sender in the main process, and keep the Finder opt-in and all paths under main-process control. Never accept renderer-supplied paths.
 
