@@ -1,10 +1,16 @@
 import AppKit
+import CryptoKit
 
 struct IconChoice: Equatable {
     let rawValue: String
+    var importedPNG: Data?
     var isDefault: Bool { rawValue == "default" }
 
     func image(in bundle: Bundle) -> NSImage? {
+        if let importedPNG {
+            guard let image = NSImage(data: importedPNG), image.isValid else { return nil }
+            return image
+        }
         // Bundle resource lookup can substitute a different ID like "spring-macos".
         guard let url = bundle.resourceURL?.appendingPathComponent(rawValue + ".png"),
               let image = NSImage(contentsOf: url), image.isValid else { return nil }
@@ -43,8 +49,33 @@ struct IconStore {
     private var selectionFile: URL { directory.appendingPathComponent("selection.txt") }
     private var finderStamp: URL { directory.appendingPathComponent("finder-sync.txt") }
 
+    var imports: URL { directory.appendingPathComponent("Imports", isDirectory: true) }
+
     func choice(for id: String) -> IconChoice? {
-        ids.contains(id) ? IconChoice(rawValue: id) : nil
+        if ids.contains(id) { return IconChoice(rawValue: id) }
+        guard id.range(of: #"^import:[0-9a-f]{64}\z"#, options: .regularExpression) != nil else {
+            return nil
+        }
+        let digest = String(id.dropFirst("import:".count))
+        let folder = open(imports.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard folder >= 0 else { return nil }
+        defer { close(folder) }
+        let fd = openat(folder, digest + ".png", O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        let limit = 8 * 1024 * 1024
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size > 0, info.st_size <= limit,
+              let data = try? file.read(upToCount: limit + 1), data.count == info.st_size,
+              SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == "public.png",
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...4096).contains(width),
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...4096).contains(height),
+              CGImageSourceGetStatus(source) == .statusComplete else { return nil }
+        return IconChoice(rawValue: id, importedPNG: data)
     }
 
     func read() throws -> IconChoice? {
