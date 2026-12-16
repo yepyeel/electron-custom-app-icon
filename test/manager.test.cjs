@@ -10,13 +10,16 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
   const log = [];
   let saved = null;
   const dependencies = {
-    readCatalog: async () => JSON.stringify(['blue', 'purple', 'default']),
+    readCatalog: async () => JSON.stringify(['blue', 'purple']),
     app: {
       isPackaged: true,
       dock: { setIcon: (image) => log.push(['Dock', image.path.split('/').at(-1)]) },
       whenReady: async () => {}
     },
-    nativeImage: { createFromPath: (path) => ({ path, isEmpty: () => false }) },
+    nativeImage: {
+      createFromPath: (path) => ({ path, isEmpty: () => false }),
+      createEmpty: () => ({ path: 'native', isEmpty: () => true })
+    },
     resourcesPath: '/Applications/Test.app/Contents/Resources',
     enqueue,
     finder,
@@ -30,8 +33,10 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
   return { log, dependencies, icon: createManager(dependencies), save: (id) => { saved = id; } };
 }
 
-test('catalog rejects ambiguous, missing or path-like entries', () => {
-  assert.throws(() => validateCatalog(['spring']), /default.png/);
+test('catalog reserves default and rejects ambiguous or path-like entries', () => {
+  assert.deepEqual([...validateCatalog(['spring'])], ['spring', 'default']);
+  assert.deepEqual([...validateCatalog(['default', 'spring'])], ['default', 'spring']);
+  assert.throws(() => validateCatalog(['Default']), /reserved/);
   assert.throws(() => validateCatalog(['default', 'Spring', 'spring']), /Duplicate/);
   for (const id of ['../file', 'bad\n', '', 'x'.repeat(129), null]) {
     assert.throws(() => validateCatalog(['default', id]), TypeError);
@@ -91,7 +96,7 @@ test('calls across managers preserve order and a rejected call does not poison t
   assert.equal(await icon.get(), 'default');
   assert.deepEqual(log, [
     ['set', 'purple', '--dock-only'], ['Dock', 'purple.png'],
-    ['set', 'default', '--dock-only'], ['Dock', 'default.png'], ['get']
+    ['set', 'default', '--dock-only'], ['Dock', 'native'], ['get']
   ]);
 });
 
@@ -110,7 +115,7 @@ test('Finder failure still updates the running Dock, including on reset', async 
   assert.equal(await icon.get(), 'default');
   assert.deepEqual(log, [
     ['set', 'blue', '--finder'], ['Dock', 'blue.png'],
-    ['set', 'default', '--finder'], ['Dock', 'default.png'], ['get']
+    ['set', 'default', '--finder'], ['Dock', 'native'], ['get']
   ]);
 });
 
