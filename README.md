@@ -139,38 +139,44 @@ Electron Packager strips `binaries` from `packagerConfig.osxSign`, so wrapping t
 
 ```js
 // forge.config.cjs
+const { existsSync } = require('node:fs');
 const { cp, mkdir } = require('node:fs/promises');
 const path = require('node:path');
-const { getNativeSigningPaths, patchOsxSignOptions } = require('electron-custom-app-icon/signing');
+const { patchOsxSignOptions } = require('electron-custom-app-icon/signing');
 
-const components = { finder: true }; // Match the components you ship.
+const nativeDir = path.join(__dirname, 'native-icon');
+const plugin = 'ElectronCustomAppIcon.docktileplugin';
+const helper = 'electron-custom-app-icon';
 
 module.exports = {
   packagerConfig: {
     name: 'IconDemo',
     appBundleId: 'com.example.IconDemo',
-    extendInfo: { NSDockTilePlugIn: 'ElectronCustomAppIcon.docktileplugin' },
+    extendInfo: { NSDockTilePlugIn: plugin },
     ignore: /^\/native-icon(?:\/|$)/
   },
   hooks: {
     async postPackage(_config, { outputPaths, platform }) {
       if (platform !== 'darwin') return;
       const { sign } = await import('@electron/osx-sign');
+      const finder = existsSync(path.join(nativeDir, helper));
+      const files = [[plugin, 'PlugIns']];
+      if (finder) files.push([helper, 'Helpers']);
       for (const output of outputPaths) {
         const app = path.join(output, 'IconDemo.app');
-        for (const relative of getNativeSigningPaths(components)) {
-          const target = path.join(app, relative);
-          await mkdir(path.dirname(target), { recursive: true });
-          await cp(path.join(__dirname, 'native-icon', path.basename(relative)), target, { recursive: true });
+        for (const [name, subdirectory] of files) {
+          const directory = path.join(app, 'Contents', subdirectory);
+          await mkdir(directory, { recursive: true });
+          await cp(path.join(nativeDir, name), path.join(directory, name), { recursive: true });
         }
-        await sign(patchOsxSignOptions({ app, platform: 'darwin' }, components));
+        await sign(patchOsxSignOptions({ app, platform: 'darwin' }, { finder }));
       }
     }
   }
 };
 ```
 
-Keep any existing Packager ignore rules when adding the rule for `native-icon`. If you use custom host entitlements, pass your existing `optionsForFile` in the object alongside `app`.
+The hook copies and signs the helper whenever the native build produced it, regardless of whether Finder sync is enabled at runtime. Keep any existing Packager ignore rules when adding the rule for `native-icon`. If you use custom host entitlements, pass your existing `optionsForFile` in the object alongside `app`.
 
 ### electron-builder
 
