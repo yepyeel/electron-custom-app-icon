@@ -82,3 +82,9 @@ test('native per-file options explicitly override default entitlements and prese
   assert.deepEqual(patchOsxSignOptions().optionsForFile(plugin), { entitlements: [] });
   assert.equal(patchOsxSignOptions(original).optionsForFile(helper, context), base);
 });
+
+test('a standalone empty ignore pattern is a no-op, matching osx-sign', () => {
+  const file = 'Contents/MacOS/Main';
+  assert.equal(patchOsxSignOptions({ ignore: '' }).ignore(file), false);
+  assert.equal(patchOsxSignOptions({ ignore: [''] }).ignore(file), true);
+});

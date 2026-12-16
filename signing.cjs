@@ -15,7 +15,7 @@ function patchOsxSignOptions(osxSignOptions = {}, { finder, appPath } = {}) {
   const absolutePaths = app ? relativePaths.map(relative => path.resolve(app, relative)) : [];
   const nativePaths = app ? absolutePaths : relativePaths.map(relative => path.sep + path.normalize(relative));
   const { binaries = [], ignore, optionsForFile } = osxSignOptions;
-  const ignoreRules = ignore == null ? [] : Array.isArray(ignore) ? ignore : [ignore];
+  const ignoreRules = Array.isArray(ignore) ? ignore : ignore ? [ignore] : [];
 
   function isTarget(file) {
     const candidate = path.resolve(file);
