@@ -20,15 +20,14 @@ test('invalid imports and failed publication leave no partial icons', async t =>
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'imports-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, 'theme.png');
-  const directory = path.join(root, 'Imports');
+  const directory = path.join(root, 'Library', 'Application Support', 'ai.test.imports', 'AppIcon', 'Imports');
   const manager = createManager({
     app: { isPackaged: true, dock: {}, whenReady: async () => {} },
-    resourcesPath: root, enqueue: createQueue(),
-    readCatalog: async () => '["default"]',
-    run: async (_, args) => {
-      assert.deepEqual(args, ['imports']);
-      return { stdout: directory };
-    },
+    resourcesPath: root, enqueue: createQueue(), home: root, readBundleId: async () => 'ai.test.imports',
+    readCatalog: async file => file.endsWith('manifest.json')
+      ? '{"version":2,"appId":"ai.test.imports","icons":["default"],"hasHelper":false}'
+      : '["default"]',
+    run: async () => assert.fail('Dock-only imports must not invoke the helper'),
     nativeImage: { createFromBuffer: bytes => ({ isEmpty: () => !bytes.equals(png) }) }
   });
   await assert.rejects(manager.set('import:../../file'), TypeError);
@@ -52,16 +51,16 @@ test('invalid imports and failed publication leave no partial icons', async t =>
 test('import cleanup validates IDs before deletion and ignores non-regular or unrelated entries', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'import-cleanup-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const directory = path.join(root, 'Imports');
-  const selection = path.join(root, 'selection.txt');
+  const store = path.join(root, 'Library', 'Application Support', 'ai.test.cleanup', 'AppIcon');
+  const directory = path.join(store, 'Imports');
+  const selection = path.join(store, 'selection.txt');
   const manager = createManager({
     app: { isPackaged: true, dock: {}, whenReady: async () => {} },
-    resourcesPath: root, enqueue: createQueue(),
-    readCatalog: async () => '["default", "spring"]',
-    run: async (_, args) => {
-      assert.deepEqual(args, ['imports']);
-      return { stdout: directory };
-    }
+    resourcesPath: root, enqueue: createQueue(), home: root, readBundleId: async () => 'ai.test.cleanup',
+    readCatalog: async file => file.endsWith('manifest.json')
+      ? '{"version":2,"appId":"ai.test.cleanup","icons":["default","spring"],"hasHelper":false}'
+      : '["default","spring"]',
+    run: async () => assert.fail('Dock-only cleanup must not invoke the helper')
   });
   const name = digit => digit.repeat(64) + '.png';
   const id = digit => 'import:' + digit.repeat(64);
@@ -75,6 +74,7 @@ test('import cleanup validates IDs before deletion and ignores non-regular or un
   const outside = path.join(root, 'outside');
   fs.mkdirSync(outside);
   fs.writeFileSync(path.join(outside, name('a')), png);
+  fs.mkdirSync(store, { recursive: true });
   fs.symlinkSync(outside, directory, 'dir');
   await assert.rejects(manager.removeImport(id('a')), /Invalid icon import directory/);
   await assert.rejects(manager.pruneImports(), /Invalid icon import directory/);
@@ -123,8 +123,16 @@ test('macOS universal components load and share a validated, atomic preference',
   fs.writeFileSync(path.join(assets, 'notes.txt'), 'ignored');
 
   const output = path.join(root, 'output');
-  run(process.execPath, [path.resolve(__dirname, '../bin/build.cjs'), '--app-id', bundleId,
-    '--icons', assets, '--out', output]);
+  const build = path.resolve(__dirname, '../bin/build.cjs');
+  run(process.execPath, [build, '--app-id', bundleId, '--icons', assets, '--out', output, '--finder']);
+  const dockOnly = path.join(root, 'dock-only');
+  run(process.execPath, [build, '--app-id', bundleId, '--icons', assets, '--out', dockOnly,
+    '--arch', process.arch === 'arm64' ? 'arm64' : 'x64']);
+  assert.deepEqual(fs.readdirSync(dockOnly), [PLUGIN]);
+  const manifestOf = dir => JSON.parse(fs.readFileSync(path.join(dir, PLUGIN, 'Contents', 'Resources', 'manifest.json')));
+  const catalog = JSON.parse(fs.readFileSync(path.join(dockOnly, PLUGIN, 'Contents', 'Resources', 'icons.json')));
+  assert.deepEqual(manifestOf(dockOnly), { version: 2, appId: bundleId, icons: catalog, hasHelper: false });
+  assert.equal(manifestOf(output).hasHelper, true);
   const contents = path.join(root, 'Fixture.app', 'Contents');
   const plugin = path.join(contents, 'PlugIns', PLUGIN);
   const helper = path.join(contents, 'Helpers', HELPER);
@@ -157,7 +165,10 @@ test('macOS universal components load and share a validated, atomic preference',
   assert.equal(fs.existsSync(support), false);
   assert.equal(spawnSync(helper, ['set', 'blue', '--dock-only']).status, 64);
   const dock = [];
+  const notifications = [];
+  const changed = `${bundleId}.electron-custom-app-icon.changed`;
   const icon = createManager({
+    postNotification: (...args) => notifications.push(args),
     app: { isPackaged: true, whenReady: async () => {}, dock: { setIcon: image => dock.push(image.id) } },
     nativeImage: {
       createFromPath: file => ({ id: path.basename(file, '.png'), isEmpty: () => !fs.existsSync(file) }),
@@ -166,7 +177,7 @@ test('macOS universal components load and share a validated, atomic preference',
     },
     resourcesPath: path.join(contents, 'Resources'),
     enqueue: createQueue(),
-    run: async (file, args) => ({ stdout: run(file, args) })
+    run: async () => assert.fail('Dock-only mode must not invoke the helper')
   });
   assert.deepEqual((await icon.list()).sort(), [...ids].sort());
   for (const id of ids) {
@@ -174,6 +185,8 @@ test('macOS universal components load and share a validated, atomic preference',
     assert.equal(await icon.get(), id);
   }
   assert.deepEqual(dock, ids);
+  assert.deepEqual(notifications, ids.map(() => [changed, {}, true]));
+  assert.equal(run(helper, ['get']), ids.at(-1));
   const resources = path.join(plugin, 'Contents', 'Resources');
   assert.equal(fs.existsSync(path.join(resources, 'default.png')), false);
   assert.equal(JSON.parse(fs.readFileSync(path.join(resources, 'icons.json'), 'utf8')).includes('default'), false);
@@ -211,7 +224,7 @@ test('macOS universal components load and share a validated, atomic preference',
   const host = path.join(__dirname, 'PluginHost.swift');
   const child = path.join(root, 'PluginHost');
   run('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', host, '-o', child]);
-  assert.equal(run(child, [plugin, helper]), 'plug-in rendered, observed changes, and reset');
+  assert.equal(run(child, [plugin, helper, selection, changed]), 'plug-in rendered, observed changes, and reset');
   assert.equal(run(helper, ['get']), 'default');
   const copy = path.join(support, 'AppIcon', 'Imports', imported.slice(7) + '.png');
   await icon.set(imported);

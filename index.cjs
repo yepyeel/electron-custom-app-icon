@@ -12,9 +12,10 @@ function createAppIconManager({ finder = false } = {}) {
   if (process.platform !== 'darwin' || process.type !== 'browser') {
     throw new Error('App icons are only available in the macOS Electron main process.');
   }
-  const { app, nativeImage } = require('electron');
+  const { app, nativeImage, systemPreferences } = require('electron');
   return createManager({
     app, nativeImage, resourcesPath: process.resourcesPath, enqueue, finder,
+    postNotification: (name, info, immediate) => systemPreferences.postNotification(name, info, immediate),
     run: (file, args) => exec(file, args, { timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 16384 })
   });
 }
