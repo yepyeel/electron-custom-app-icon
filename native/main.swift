@@ -7,12 +7,14 @@ func fail(_ code: Int32, _ message: String) -> Never {
 
 enum Operation {
     case get
+    case imports
     case set(IconChoice, finder: Bool)
     case sync(IconChoice)
 
     init?(arguments: [String], store: IconStore) {
         switch arguments {
         case ["get"]: self = .get
+        case ["imports"]: self = .imports
         default:
             guard arguments.count >= 2, let choice = store.choice(for: arguments[1])
             else { return nil }
@@ -46,7 +48,7 @@ guard helpers.lastPathComponent == "Helpers", contents.lastPathComponent == "Con
 }
 
 guard let operation = Operation(arguments: Array(CommandLine.arguments.dropFirst()), store: store) else {
-    fail(64, "Expected get, set <id> (--dock-only|--finder), or sync <custom-id>.")
+    fail(64, "Expected get, imports, set <id> (--dock-only|--finder), or sync <custom-id>.")
 }
 
 func readChoice() -> IconChoice? {
@@ -65,7 +67,7 @@ func stamp(for choice: IconChoice) -> String? {
 
 func validatedImage(for choice: IconChoice) -> NSImage {
     guard let image = choice.image(in: plugin) else {
-        fail(66, "The requested packaged PNG could not be decoded.")
+        fail(66, "The requested PNG could not be decoded.")
     }
     return image
 }
@@ -79,6 +81,8 @@ func applyFinder(_ image: NSImage?, stamp: String?) {
 }
 
 switch operation {
+case .imports:
+    print(store.imports.path)
 case .get:
     if let choice = readChoice() { print(choice.rawValue) }
 case .set(let choice, let finder):

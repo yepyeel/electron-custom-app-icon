@@ -29,6 +29,7 @@ instance.setDockTile(tile)
 guard let originalImage = (tile.contentView as? NSImageView)?.image else {
     fatalError("Plug-in did not read and render the saved choice at load time")
 }
+precondition(originalImage.representations.first?.pixelsWide == 7, "Expected the imported copy")
 try change(to: "spring")
 waitFor {
     guard let image = (tile.contentView as? NSImageView)?.image else { return false }

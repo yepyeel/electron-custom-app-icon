@@ -89,14 +89,32 @@ const result = await appIcon.set('spring'); // { id: 'spring', finderUpdated: nu
 await appIcon.reset();
 ```
 
+### Import a theme icon at runtime
+
+For themes installed after packaging, resolve the file in the main process:
+
+```js
+import { app } from 'electron';
+import path from 'node:path';
+
+const file = path.join(app.getPath('userData'), 'themes', 'ocean', 'icon.png');
+const id = await appIcon.importIcon(file);
+await appIcon.set(id);
+```
+
+Use an absolute path to a regular PNG (no symlink, up to 8 MiB and 4096 pixels per side). The main process checks the format and decodes the image before atomically copying it to `~/Library/Application Support/<app-id>/AppIcon/Imports/`. Only the ID is saved as the selection. The Dock plug-in reads the copy, so deleting or editing the original won't change the icon.
+
+Identical bytes reuse the same ID. Import and select again to apply edits. Keep the returned ID in your theme settings for reuse: `list()` only lists packaged icons. Resetting does not delete copies; each distinct import uses additional disk space. Rebuild the helper and plug-in when upgrading the library.
+
 ## API
 
 | Method | Behavior |
 | --- | --- |
 | `list()` | Returns the packaged custom IDs, excluding `default`, for your picker. |
 | `init()` | Restores a saved custom choice and returns its result. Otherwise returns `null` without writing a preference or changing Finder. |
-| `get()` | Returns the saved ID (including `default`), or `null` if missing or no longer packaged. Read errors reject the promise. |
-| `set(id)` | Rejects unregistered IDs. Saves a packaged ID, updates the running Dock tile, and returns `{ id, finderUpdated }`. |
+| `importIcon(absolutePath)` | Copies a PNG and returns an opaque ID without changing the selection. |
+| `get()` | Returns the saved ID (including `default`), or `null` for an absent or invalid selection, including a missing or modified copy. |
+| `set(id)` | Saves a packaged or imported ID, updates the running Dock tile, and returns `{ id, finderUpdated }`. |
 | `reset()` | Equivalent to `set('default')`. Call again to retry a failed Finder reset. |
 
 To also update Finder, use `createAppIconManager({ finder: true })` with the user's consent. **This can affect signature verification and remove a user-set icon on reset.** See [Persistence and release checks](#persistence-and-release-checks).

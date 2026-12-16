@@ -16,6 +16,39 @@ const png = Buffer.from(
 );
 const run = (command, args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
 
+test('invalid imports and failed publication leave no partial icons', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'imports-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, 'theme.png');
+  const directory = path.join(root, 'Imports');
+  const manager = createManager({
+    app: { isPackaged: true, dock: {}, whenReady: async () => {} },
+    resourcesPath: root, enqueue: createQueue(),
+    readCatalog: async () => '["default"]',
+    run: async (_, args) => {
+      assert.deepEqual(args, ['imports']);
+      return { stdout: directory };
+    },
+    nativeImage: { createFromBuffer: bytes => ({ isEmpty: () => !bytes.equals(png) }) }
+  });
+  await assert.rejects(manager.set('import:../../file'), TypeError);
+  await assert.rejects(manager.importIcon('relative.png'), TypeError);
+  const corrupt = Buffer.from(png);
+  corrupt[40] ^= 1;
+  for (const bytes of [Buffer.alloc(64), png.subarray(0, 45), corrupt]) {
+    fs.writeFileSync(source, bytes);
+    await assert.rejects(manager.importIcon(source), /PNG/);
+  }
+  assert.equal(fs.existsSync(directory), false);
+  fs.writeFileSync(source, png);
+  const id = await manager.importIcon(source);
+  const name = id.slice(7) + '.png';
+  fs.unlinkSync(path.join(directory, name));
+  fs.mkdirSync(path.join(directory, name));
+  await assert.rejects(manager.importIcon(source), { code: 'EISDIR' });
+  assert.deepEqual(fs.readdirSync(directory), [name]);
+});
+
 test('macOS universal components load and share a validated, atomic preference', {
   skip: process.platform !== 'darwin',
 }, async (t) => {
@@ -69,7 +102,10 @@ test('macOS universal components load and share a validated, atomic preference',
   const dock = [];
   const icon = createManager({
     app: { isPackaged: true, whenReady: async () => {}, dock: { setIcon: image => dock.push(image.id) } },
-    nativeImage: { createFromPath: file => ({ id: path.basename(file, '.png'), isEmpty: () => !fs.existsSync(file) }) },
+    nativeImage: {
+      createFromPath: file => ({ id: path.basename(file, '.png'), isEmpty: () => !fs.existsSync(file) }),
+      createFromBuffer: bytes => ({ id: 'imported', isEmpty: () => !bytes.length })
+    },
     resourcesPath: path.join(contents, 'Resources'),
     enqueue: createQueue(),
     run: async (file, args) => ({ stdout: run(file, args) })
@@ -85,12 +121,33 @@ test('macOS universal components load and share a validated, atomic preference',
   await icon.set(longID);
   assert.equal((await icon.init()).id, longID);
 
+  const source = path.join(root, 'theme icon.png');
+  run('/usr/bin/sips', ['-z', '7', '7', path.join(assets, 'spring.png'), '--out', source]);
+  const imported = await icon.importIcon(source);
+  assert.match(imported, /^import:[a-f0-9]{64}$/);
+  assert.equal(await icon.importIcon(source), imported);
+  assert.equal(await icon.get(), longID);
+  assert.equal((await icon.list()).length, 50);
+  fs.unlinkSync(source);
+  await icon.set(imported);
+  assert.equal((await icon.init()).id, imported);
+  assert.equal(dock.at(-1), 'imported');
   const selection = path.join(support, 'AppIcon', 'selection.txt');
+  assert.equal(fs.readFileSync(selection, 'utf8'), imported);
   const host = path.join(__dirname, 'PluginHost.swift');
   const child = path.join(root, 'PluginHost');
   run('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', host, '-o', child]);
   assert.equal(run(child, [plugin, helper]), 'plug-in rendered, observed changes, and reset');
   assert.equal(run(helper, ['get']), 'default');
+  const copy = path.join(support, 'AppIcon', 'Imports', imported.slice(7) + '.png');
+  await icon.set(imported);
+  fs.writeFileSync(copy, png);
+  assert.equal(await icon.get(), null);
+  await assert.rejects(icon.set(imported), /contents changed/);
+  fs.unlinkSync(copy);
+  assert.equal(await icon.init(), null);
+  assert.equal(spawnSync(helper, ['set', imported, '--dock-only']).status, 64);
+  await icon.reset();
   for (const stale of ['purple', 'spring\n', longID + 'x']) {
     fs.writeFileSync(selection, stale);
     assert.equal(await icon.get(), null);

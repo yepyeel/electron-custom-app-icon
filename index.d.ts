@@ -1,4 +1,4 @@
-/** A packaged PNG filename without its extension, or 'default' for reset. */
+/** A packaged PNG stem, an opaque imported ID, or 'default' for reset. */
 export type IconID = string;
 
 export interface IconResult {
@@ -10,6 +10,8 @@ export interface IconResult {
 export interface AppIconManager {
   /** Custom icon IDs in the packaged catalog, excluding the reserved 'default'. */
   list(): Promise<IconID[]>;
+  /** Copy a trusted main-process PNG into app storage. Does not select it. */
+  importIcon(absolutePath: string): Promise<IconID>;
   /** The persisted selection, or null when no valid selection exists. */
   get(): Promise<IconID | null>;
   /** Restore a custom icon without creating a preference on first launch. */
