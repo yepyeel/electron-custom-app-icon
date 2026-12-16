@@ -274,3 +274,19 @@ test('npm entry works through ESM and packaging leaves executable components out
     plugin, { from: path.join(directory, 'electron-custom-app-icon'), to: 'Helpers/electron-custom-app-icon' }
   ] });
 });
+
+test('the app ID comes from the top-level XML plist dictionary', async () => {
+  const { dependencies, saved } = setup();
+  const contents = fs.mkdtempSync(path.join(os.tmpdir(), 'app-icon-plist-'));
+  homes.push(contents);
+  fs.writeFileSync(path.join(contents, 'Info.plist'), `<?xml version="1.0"?>
+<plist version="1.0"><dict>
+  <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleIdentifier</key><string>com.other</string></dict></array>
+  <key>CFBundleIdentifier</key><!-- main app --><string>${appId}</string>
+  <key>Empty</key><dict/>
+</dict></plist>`);
+  const { readBundleId, ...rest } = dependencies;
+  const icon = createManager({ ...rest, resourcesPath: path.join(contents, 'Resources') });
+  await icon.set('blue');
+  assert.equal(saved(), 'blue');
+});
