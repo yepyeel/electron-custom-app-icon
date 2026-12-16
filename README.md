@@ -20,7 +20,7 @@ npm install electron-custom-app-icon
 
 ### 1. Prepare the icons
 
-Supply your own images in `icons/`. The build registers each PNG directly in this directory by filename, without the extension. For example, `spring.png` becomes `spring`. With 50 custom PNGs, the picker can offer 50 choices. `default` is reserved for the app's original icon, so `default.png` is optional and not used for reset.
+Supply your own images in `icons/`. The build registers each PNG directly in this directory by filename, without the extension. For example, `spring.png` becomes `spring`. With 50 custom PNGs, the picker can offer 50 choices. `default` is reserved for the app's original icon, so `default.png` is not needed; an existing one is skipped by the build.
 
 IDs are case-sensitive and must contain 1–128 ASCII letters, digits, underscores or hyphens. Names that differ only by case, including variants of `default` like `Default.png`, are rejected. Use regular files, not symlinks. Transparent 1024 × 1024 PNGs are recommended.
 

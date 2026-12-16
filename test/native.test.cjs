@@ -61,7 +61,7 @@ test('macOS universal components load and share a validated, atomic preference',
   fs.mkdirSync(assets);
   const longID = 'x'.repeat(128);
   const ids = ['spring', 'spring-macos', longID, ...Array.from({ length: 47 }, (_, i) => `theme-${i}`)];
-  for (const id of ids) fs.writeFileSync(path.join(assets, `${id}.png`), png);
+  for (const id of [...ids, 'default']) fs.writeFileSync(path.join(assets, `${id}.png`), png);
   run('/usr/bin/sips', ['-z', '4', '4', path.join(assets, 'spring-macos.png')]);
   fs.writeFileSync(path.join(assets, 'notes.txt'), 'ignored');
 
@@ -117,7 +117,9 @@ test('macOS universal components load and share a validated, atomic preference',
     assert.equal(await icon.get(), id);
   }
   assert.deepEqual(dock, ids);
-  assert.equal(fs.existsSync(path.join(plugin, 'Contents', 'Resources', 'default.png')), false);
+  const resources = path.join(plugin, 'Contents', 'Resources');
+  assert.equal(fs.existsSync(path.join(resources, 'default.png')), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(resources, 'icons.json'), 'utf8')).includes('default'), false);
   await icon.reset();
   assert.equal(await icon.get(), 'default');
   assert.equal(dock.at(-1), 'native');
