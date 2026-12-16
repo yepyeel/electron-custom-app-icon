@@ -275,13 +275,14 @@ test('npm entry works through ESM and packaging leaves executable components out
   ] });
 });
 
-test('the app ID comes from the top-level XML plist dictionary', async () => {
+test('the app ID comes from the top-level plist dictionary', { skip: process.platform !== 'darwin' }, async () => {
   const { dependencies, saved } = setup();
   const contents = fs.mkdtempSync(path.join(os.tmpdir(), 'app-icon-plist-'));
   homes.push(contents);
   fs.writeFileSync(path.join(contents, 'Info.plist'), `<?xml version="1.0"?>
 <plist version="1.0"><dict>
   <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleIdentifier</key><string>com.other</string></dict></array>
+  <key>Notes</key><string><![CDATA[<dict>]]></string>
   <key>CFBundleIdentifier</key><!-- main app --><string>${appId}</string>
   <key>Empty</key><dict/>
 </dict></plist>`);
