@@ -38,7 +38,7 @@ Replace `com.example.IconDemo` in both examples below with your packaged app's `
 npx electron-custom-app-icon --app-id com.example.IconDemo --icons ./icons --out ./native-icon
 ```
 
-Rebuild the native components whenever icons change or when upgrading from 0.1.0. The existing `blue.png` and `purple.png` names still work. The output directory must not already exist. The default build includes Apple Silicon and Intel. For a single architecture, add `--arch arm64` or `--arch x64`.
+Rebuild the native components whenever icons change or when upgrading from 0.1.0. The existing `blue.png` and `purple.png` names still work. The output directory must not already exist. The default build includes Apple Silicon and Intel. For a single architecture, add `--arch arm64` or `--arch x64`. Add `--finder` only if you use `createAppIconManager({ finder: true })`; it also builds the Swift helper that Finder sync needs. Dock-only builds contain just the plug-in, so there is no extra executable to sign or notarize.
 
 ### 3. Configure electron-builder
 
@@ -58,7 +58,7 @@ module.exports = {
 };
 ```
 
-If you already set `mac.extraFiles` or `mac.extendInfo`, merge their entries rather than replacing either setting. The output places the plug-in and its PNGs and generated `icons.json` catalog in `Contents/PlugIns/ElectronCustomAppIcon.docktileplugin` and the helper in `Contents/Helpers/electron-custom-app-icon`. Do not put them in `app.asar`.
+If you already set `mac.extraFiles` or `mac.extendInfo`, merge their entries rather than replacing either setting. The output places the plug-in and its PNGs and generated `icons.json` catalog in `Contents/PlugIns/ElectronCustomAppIcon.docktileplugin`. When built with `--finder`, it also places the helper in `Contents/Helpers/electron-custom-app-icon`. Do not put them in `app.asar`.
 
 ### 4. Restore the icon at startup
 
@@ -104,7 +104,7 @@ await appIcon.set(id);
 
 Use an absolute path to a regular PNG (no symlink, up to 8 MiB and 4096 pixels per side). The main process checks the format and decodes the image before atomically copying it to `~/Library/Application Support/<app-id>/AppIcon/Imports/`. Only the ID is saved as the selection. The Dock plug-in reads the copy, so deleting or editing the original won't change the icon.
 
-Identical bytes reuse the same ID. Import and select again to apply edits. Keep the returned ID in your theme settings for reuse: `list()` only lists packaged icons. Resetting does not delete copies; each distinct import uses additional disk space. Rebuild the helper and plug-in when upgrading the library.
+Identical bytes reuse the same ID. Import and select again to apply edits. Keep the returned ID in your theme settings for reuse: `list()` only lists packaged icons. Resetting does not delete copies; each distinct import uses additional disk space. Rebuild the native components when upgrading the library.
 
 ## API
 
@@ -121,17 +121,17 @@ To also update Finder, use `createAppIconManager({ finder: true })` with the use
 
 `finderUpdated` is `true` if macOS accepted the change, `false` if Finder failed but the selection and running Dock update succeeded, or `null` if Finder was not attempted.
 
-A timed-out `set()` rejects even if the helper saved the selection. Check `error.savedSelection` if present, or call `get()`, before retrying.
+With `{ finder: true }`, a timed-out `set()` rejects even if the helper saved the selection. Check `error.savedSelection` if present, or call `get()`, before retrying.
 
 The queue serializes operations within the main process; use Electron's single-instance lock if your app can otherwise run multiple main processes at once. If using a renderer settings screen, allow only packaged IDs through a narrow preload API, verify the IPC sender in the main process, and keep the Finder opt-in and all paths under main-process control. Never accept renderer-supplied paths.
 
 ## Persistence and release checks
 
-- The helper and plug-in share `~/Library/Application Support/<app-id>/AppIcon/selection.txt`. The helper writes one ID atomically. A distributed notification tells the plug-in to reread it; the plug-in also reads it when it is loaded and falls back to the system tile for a missing, unknown, or default selection.
-- With `{ finder: true }`, the helper uses `NSWorkspace.setIcon` on the app bundle. It reapplies saved **custom** choices on startup after a bundle replacement or version change, and retries failed custom changes. The Finder change requires a writable app; a reset clears **any** custom icon on the bundle, including one previously set by the user. Dock-only mode never makes Finder changes.
+- The main process and plug-in share `~/Library/Application Support/<app-id>/AppIcon/selection.txt`. In Dock-only mode, the main process writes one ID atomically and posts a distributed notification with `systemPreferences.postNotification`, without starting a child process. With `{ finder: true }`, the helper does the same before changing Finder. The notification tells the plug-in to reread the file; the plug-in also reads it when it is loaded and falls back to the system tile for a missing, unknown, or default selection.
+- With `{ finder: true }` (build with `--finder`), the helper uses `NSWorkspace.setIcon` on the app bundle. It reapplies saved **custom** choices on startup after a bundle replacement or version change, and retries failed custom changes. The Finder change requires a writable app; a reset clears **any** custom icon on the bundle, including one previously set by the user. Dock-only mode never makes Finder changes.
 - Reset uses `default.png` until the running app exits. It does not replace the shipped `.icns` or reproduce the system's dynamic appearance effects. macOS may cache the Dock or Finder image; the package does not restart the Dock, clear caches, or use private APIs.
 - **Finder opt-in can break strict signature verification.** On macOS 26.6.2 (arm64), setting a Finder icon added `com.apple.FinderInfo` to an ad hoc-signed app bundle, causing `codesign --verify --deep --strict` to fail until reset. `finderUpdated: true` means macOS accepted the icon change, not that the app still passes signature verification. Keep Finder sync off if the installed app must remain verifiable; Developer ID and Gatekeeper behavior were not verified.
-- Sign the helper and plug-in before signing the outer app. For direct distribution, use the host app's usual Developer ID signing, notarization, and stapling workflow. Verify the nested and app signatures before **and after** Finder changes. A successful signature check does not prove the OS loaded the plug-in. App Sandbox and Mac App Store builds are not supported by this package.
+- Sign the plug-in (and the helper, if built) before signing the outer app. For direct distribution, use the host app's usual Developer ID signing, notarization, and stapling workflow. Verify the nested and app signatures before **and after** Finder changes. A successful signature check does not prove the OS loaded the plug-in. App Sandbox and Mac App Store builds are not supported by this package.
 
 Verify against an installed, signed build on each supported macOS version and architecture. Start with the pinned Dock icon: select a custom icon, quit completely (not just close the window), then log out and back in without starting the app. Unpin and re-pin the quit app as a separate check. Verify first launch leaves Finder alone, rapid switching keeps the last choice, resetting clears the opted-in Finder override, and a read-only app reports Finder failure while keeping the Dock choice. Test app upgrades and check both Dock and Finder after a reset. A running app's tile, Finder, and a pinned tile for a quit app are separate checks.
 

@@ -8,9 +8,9 @@ const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { PLUGIN, HELPER, validateCatalog, checkAppId } = require('../lib/layout.cjs');
 
-const usage = `Usage: electron-custom-app-icon --app-id com.example.App --icons ./icons --out ./native-icon [--arch universal|arm64|x64]
+const usage = `Usage: electron-custom-app-icon --app-id com.example.App --icons ./icons --out ./native-icon [--arch universal|arm64|x64] [--finder]
 
-Include default.png for reset. Each other PNG filename without its extension is a custom icon ID.
+Include default.png for reset. Add --finder to also build the helper required by createAppIconManager({ finder: true }). Each other PNG filename without its extension is a custom icon ID.
 Run on macOS with Xcode or the Xcode Command Line Tools. The output directory must not exist.`;
 
 function run(tool, args) {
@@ -21,7 +21,7 @@ function run(tool, args) {
   }
 }
 
-function build({ 'app-id': appId, icons, out, arch }) {
+function build({ 'app-id': appId, icons, out, arch, finder }) {
   checkAppId(appId);
   if (!icons || !out) throw new Error(usage);
   const slices = { universal: ['arm64', 'x86_64'], arm64: ['arm64'], x64: ['x86_64'] };
@@ -103,7 +103,7 @@ ${Object.entries(plist).map(([key, value]) => `  <key>${key}</key><string>${valu
 
     compile(path.join(binaryDir, 'IconTile'), plug,
       ['-module-name', pluginModule, '-parse-as-library', '-Xlinker', '-bundle']);
-    compile(path.join(destination, HELPER), path.join(source, 'main.swift'));
+    if (finder) compile(path.join(destination, HELPER), path.join(source, 'main.swift'));
     fs.renameSync(destination, output);
     console.log(`Built macOS app icon components in ${output}`);
   } finally {
@@ -118,6 +118,7 @@ try {
       icons: { type: 'string' },
       out: { type: 'string' },
       arch: { type: 'string', default: 'universal' },
+      finder: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' }
     }
   });

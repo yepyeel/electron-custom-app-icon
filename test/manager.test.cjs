@@ -1,16 +1,35 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 const { createManager, createQueue } = require('../lib/manager.cjs');
 const { validateCatalog } = require('../lib/layout.cjs');
 const { electronBuilderMacOptions } = require('../electron-builder.cjs');
 
+const appId = 'com.example.Test';
+const plist = `<plist><dict>
+  <key>ElectronCustomAppIconApplicationIdentifier</key><string>${appId}</string>
+</dict></plist>`;
+const homes = [];
+test.after(() => { for (const home of homes) fs.rmSync(home, { recursive: true, force: true }); });
+
 function setup({ finder = false, enqueue = createQueue() } = {}) {
   const log = [];
-  let saved = null;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'app-icon-home-'));
+  homes.push(home);
+  const store = path.join(home, 'Library', 'Application Support', appId, 'AppIcon');
+  const selection = path.join(store, 'selection.txt');
+  const save = (id) => {
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(selection, id);
+  };
+  const saved = () => (fs.existsSync(selection) ? fs.readFileSync(selection, 'utf8') : null);
   const dependencies = {
-    readCatalog: async () => JSON.stringify(['blue', 'purple', 'default']),
+    readCatalog: async (file) => (file.endsWith('/ElectronCustomAppIcon.docktileplugin/Contents/Info.plist')
+      ? plist : JSON.stringify(['blue', 'purple', 'default'])),
     app: {
       isPackaged: true,
       dock: { setIcon: (image) => log.push(['Dock', image.path.split('/').at(-1)]) },
@@ -20,14 +39,20 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
     resourcesPath: '/Applications/Test.app/Contents/Resources',
     enqueue,
     finder,
+    home,
+    checkHelper: async () => {},
+    postNotification: (name, info, immediate) => {
+      assert.deepEqual([name, info, immediate], [`${appId}.electron-custom-app-icon.changed`, {}, true]);
+      log.push(['notify', saved()]);
+    },
     run: async (helper, args) => {
       assert.equal(helper, '/Applications/Test.app/Contents/Helpers/electron-custom-app-icon');
       log.push(args);
-      if (args[0] === 'get') return { stdout: saved === null ? '' : `${saved}\n` };
-      if (args[0] === 'set') saved = args[1];
+      if (args[0] === 'set') save(args[1]);
+      return { stdout: '' };
     }
   };
-  return { log, dependencies, icon: createManager(dependencies), save: (id) => { saved = id; } };
+  return { log, dependencies, icon: createManager(dependencies), save, saved, store };
 }
 
 test('catalog rejects ambiguous, missing or path-like entries', () => {
@@ -39,15 +64,20 @@ test('catalog rejects ambiguous, missing or path-like entries', () => {
 });
 
 test('only registered IDs can reach the helper or be restored', async () => {
-  const { icon, save, log } = setup();
+  const { icon, save, log, store } = setup();
   const choices = await icon.list();
   choices.push('unknown');
   for (const id of ['unknown', 'Blue', 'constructor', {}, null]) {
     await assert.rejects(icon.set(id), TypeError);
   }
   assert.deepEqual(log, []);
-  save('../file');
-  await assert.rejects(icon.init(), /Unexpected response/);
+  assert.equal(fs.existsSync(store), false);
+  for (const stale of ['../file', 'unknown', 'blue\n', 'import:' + 'a'.repeat(64)]) {
+    save(stale);
+    assert.equal(await icon.get(), null);
+    assert.equal(await icon.init(), null);
+  }
+  assert.deepEqual(log, []);
 });
 
 test('first launch and a persisted default do not write or update the running Dock', async () => {
@@ -57,11 +87,11 @@ test('first launch and a persisted default do not write or update the running Do
   save('default');
   assert.equal(await icon.get(), 'default');
   assert.equal(await icon.init(), null);
-  assert.deepEqual(log, Array(4).fill(['get']));
+  assert.deepEqual(log, []);
 });
 
 test('calls across managers preserve order and a rejected call does not poison the queue', async () => {
-  const { icon, log, dependencies } = setup();
+  const { icon, log, dependencies } = setup({ finder: true });
   const second = createManager(dependencies);
   const run = dependencies.run;
   let release;
@@ -86,12 +116,12 @@ test('calls across managers preserve order and a rejected call does not poison t
   assert.deepEqual(log, []);
   release();
   await rejected;
-  assert.deepEqual(await purple, { id: 'purple', finderUpdated: null });
-  assert.deepEqual(await reset, { id: 'default', finderUpdated: null });
+  assert.deepEqual(await purple, { id: 'purple', finderUpdated: true });
+  assert.deepEqual(await reset, { id: 'default', finderUpdated: true });
   assert.equal(await icon.get(), 'default');
   assert.deepEqual(log, [
-    ['set', 'purple', '--dock-only'], ['Dock', 'purple.png'],
-    ['set', 'default', '--dock-only'], ['Dock', 'default.png'], ['get']
+    ['set', 'purple', '--finder'], ['Dock', 'purple.png'],
+    ['set', 'default', '--finder'], ['Dock', 'default.png']
   ]);
 });
 
@@ -110,7 +140,7 @@ test('Finder failure still updates the running Dock, including on reset', async 
   assert.equal(await icon.get(), 'default');
   assert.deepEqual(log, [
     ['set', 'blue', '--finder'], ['Dock', 'blue.png'],
-    ['set', 'default', '--finder'], ['Dock', 'default.png'], ['get']
+    ['set', 'default', '--finder'], ['Dock', 'default.png']
   ]);
 });
 
@@ -127,12 +157,12 @@ test('initialization restores custom icon and reports whether Finder sync was at
       }
     });
     assert.deepEqual(await icon.init(), { id: 'purple', finderUpdated });
-    assert.deepEqual(log, [['get'], ['Dock', 'purple.png'], ['sync', 'purple']]);
+    assert.deepEqual(log, [['Dock', 'purple.png'], ['sync', 'purple']]);
   }
 });
 
 test('invalid IDs, missing PNGs and unpackaged apps never invoke the helper', async () => {
-  const { icon, dependencies, log } = setup();
+  const { icon, dependencies, log } = setup({ finder: true });
   await assert.rejects(icon.set('../not-an-icon.png'), TypeError);
   await assert.rejects(createManager({
     ...dependencies,
@@ -145,7 +175,7 @@ test('invalid IDs, missing PNGs and unpackaged apps never invoke the helper', as
 
 test('a timed-out write re-reads the preference before the next call', async () => {
   for (const persisted of [true, false]) {
-    const { dependencies, log } = setup();
+    const { dependencies, log } = setup({ finder: true });
     const timeout = Object.assign(new Error('timeout'), { killed: true, signal: 'SIGKILL', code: null });
     const icon = createManager({
       ...dependencies,
@@ -163,21 +193,64 @@ test('a timed-out write re-reads the preference before the next call', async () 
       return true;
     });
     assert.deepEqual(log, persisted
-      ? [['set', 'blue', '--dock-only'], ['get'], ['Dock', 'blue.png']]
-      : [['get']]);
+      ? [['set', 'blue', '--finder'], ['Dock', 'blue.png']]
+      : []);
   }
+});
+
+test('Dock-only mode writes atomically and notifies the plug-in without the helper', async () => {
+  const { icon, log, saved, store, dependencies } = setup();
+  const missing = Object.assign(new Error('missing'), { code: 'ENOENT' });
+  const dockOnly = createManager({ ...dependencies, checkHelper: async () => { throw missing; } });
+  fs.mkdirSync(store, { recursive: true });
+  fs.writeFileSync(path.join(store, 'finder-sync.txt'), 'stale');
+  assert.deepEqual(await dockOnly.set('blue'), { id: 'blue', finderUpdated: null });
+  assert.deepEqual(fs.readdirSync(store), ['selection.txt']);
+  assert.deepEqual(await icon.reset(), { id: 'default', finderUpdated: null });
+  assert.equal(await icon.get(), 'default');
+  assert.deepEqual(log, [['notify', 'blue'], ['Dock', 'blue.png'], ['notify', 'default'], ['Dock', 'default.png']]);
+
+  fs.chmodSync(store, 0o500);
+  try {
+    await assert.rejects(icon.set('purple'), { code: 'EACCES' });
+  } finally {
+    fs.chmodSync(store, 0o700);
+  }
+  assert.equal(saved(), 'default');
+  assert.deepEqual(fs.readdirSync(store), ['selection.txt']);
+  assert.equal(log.length, 4);
+});
+
+test('Finder mode requires a packaged helper before making changes', async () => {
+  const { dependencies, log, saved } = setup({ finder: true });
+  const icon = createManager({
+    ...dependencies,
+    checkHelper: async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }
+  });
+  await assert.rejects(icon.set('blue'), /build with --finder/);
+  await assert.rejects(icon.init(), /build with --finder/);
+  assert.equal(saved(), null);
+  assert.deepEqual(log, []);
+});
+
+test('a plug-in without an application identifier is rejected', async () => {
+  const { dependencies } = setup();
+  const icon = createManager({ ...dependencies, readCatalog: async (file) =>
+    file.endsWith('Info.plist') ? '<plist><dict/></plist>' : '["default"]' });
+  await assert.rejects(icon.get(), /Rebuild the Dock plug-in/);
 });
 
 test('npm entry works through ESM and packaging leaves executable components outside ASAR', async () => {
   assert.equal(typeof (await import('electron-custom-app-icon')).createAppIconManager, 'function');
   assert.equal(typeof (await import('electron-custom-app-icon/electron-builder')).electronBuilderMacOptions, 'function');
   assert.throws(() => require('electron-custom-app-icon').createAppIconManager(), /main process/);
-  const config = electronBuilderMacOptions('/tmp/icon build');
-  assert.deepEqual(config, {
-    extendInfo: { NSDockTilePlugIn: 'ElectronCustomAppIcon.docktileplugin' },
-    extraFiles: [
-      { from: '/tmp/icon build/ElectronCustomAppIcon.docktileplugin', to: 'PlugIns/ElectronCustomAppIcon.docktileplugin' },
-      { from: '/tmp/icon build/electron-custom-app-icon', to: 'Helpers/electron-custom-app-icon' }
-    ]
-  });
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'icon build '));
+  homes.push(directory);
+  const plugin = { from: path.join(directory, 'ElectronCustomAppIcon.docktileplugin'), to: 'PlugIns/ElectronCustomAppIcon.docktileplugin' };
+  const extendInfo = { NSDockTilePlugIn: 'ElectronCustomAppIcon.docktileplugin' };
+  assert.deepEqual(electronBuilderMacOptions(directory), { extendInfo, extraFiles: [plugin] });
+  fs.writeFileSync(path.join(directory, 'electron-custom-app-icon'), '');
+  assert.deepEqual(electronBuilderMacOptions(directory), { extendInfo, extraFiles: [
+    plugin, { from: path.join(directory, 'electron-custom-app-icon'), to: 'Helpers/electron-custom-app-icon' }
+  ] });
 });
