@@ -106,6 +106,16 @@ Use an absolute path to a regular PNG (no symlink, up to 8 MiB and 4096 pixels p
 
 Identical bytes reuse the same ID. Import and select again to apply edits. Keep the returned ID in your theme settings for reuse: `list()` only lists packaged icons. Resetting does not delete copies; each distinct import uses additional disk space. Rebuild the helper and plug-in when upgrading the library.
 
+### Clean up imported copies
+
+Use `removeImport(id)` to delete a single imported copy, or `pruneImports()` to delete all unused copies. To keep inactive imports referenced by your settings, pass their IDs in `keep`:
+
+```js
+const { removed, kept } = await appIcon.pruneImports({ keep: savedThemeIconIds });
+```
+
+Pruning always preserves the persisted selection. To remove the selected import, switch icons or call `reset()` first. Both methods require imported IDs (`import:<64 lowercase hex digits>`) and ignore symlinks and unrelated files in the imports directory. They do not change the selection or delete the original PNG.
+
 ## API
 
 | Method | Behavior |
@@ -113,6 +123,8 @@ Identical bytes reuse the same ID. Import and select again to apply edits. Keep 
 | `list()` | Returns the packaged custom IDs, excluding `default`, for your picker. |
 | `init()` | Restores a saved custom choice and returns its result. Otherwise returns `null` without writing a preference or changing Finder. |
 | `importIcon(absolutePath)` | Copies a PNG and returns an opaque ID without changing the selection. |
+| `removeImport(id)` | Returns `true` if an imported copy was deleted or `false` if no matching regular file exists. Rejects for a non-imported ID or the persisted selection. |
+| `pruneImports({ keep } = {})` | Returns `{ removed, kept }` arrays of imported IDs. Preserves the persisted selection and any IDs in the optional `keep` iterable; rejects invalid entries before deleting anything. |
 | `get()` | Returns the saved ID (including `default`), or `null` for an absent or invalid selection, including a missing or modified copy. |
 | `set(id)` | Saves a packaged or imported ID, updates the running Dock tile, and returns `{ id, finderUpdated }`. |
 | `reset()` | Equivalent to `set('default')`. Call again to retry a failed Finder reset. |

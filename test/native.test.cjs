@@ -49,6 +49,63 @@ test('invalid imports and failed publication leave no partial icons', async t =>
   assert.deepEqual(fs.readdirSync(directory), [name]);
 });
 
+test('import cleanup validates IDs before deletion and ignores non-regular or unrelated entries', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'import-cleanup-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const directory = path.join(root, 'Imports');
+  const selection = path.join(root, 'selection.txt');
+  const manager = createManager({
+    app: { isPackaged: true, dock: {}, whenReady: async () => {} },
+    resourcesPath: root, enqueue: createQueue(),
+    readCatalog: async () => '["default", "spring"]',
+    run: async (_, args) => {
+      assert.deepEqual(args, ['imports']);
+      return { stdout: directory };
+    }
+  });
+  const name = digit => digit.repeat(64) + '.png';
+  const id = digit => 'import:' + digit.repeat(64);
+  const file = digit => path.join(directory, name(digit));
+  assert.equal(await manager.removeImport(id('a')), false);
+  assert.deepEqual(await manager.pruneImports(), { removed: [], kept: [] });
+  for (const invalid of ['default', 'spring', 'import:../../file', id('A'), id('a') + '\n', 1]) {
+    await assert.rejects(manager.removeImport(invalid), TypeError);
+  }
+
+  const outside = path.join(root, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, name('a')), png);
+  fs.symlinkSync(outside, directory, 'dir');
+  await assert.rejects(manager.removeImport(id('a')), /Invalid icon import directory/);
+  await assert.rejects(manager.pruneImports(), /Invalid icon import directory/);
+  assert.deepEqual(fs.readdirSync(outside), [name('a')]);
+  fs.unlinkSync(directory);
+
+  fs.mkdirSync(directory);
+  fs.writeFileSync(file('a'), 'modified selected copy');
+  fs.writeFileSync(file('b'), png);
+  fs.writeFileSync(file('c'), png);
+  fs.writeFileSync(file('F'), png);
+  fs.writeFileSync(file('e') + '\n', png);
+  fs.writeFileSync(path.join(directory, 'notes.txt'), 'unrelated');
+  fs.symlinkSync(path.join(outside, name('a')), file('d'));
+  fs.mkdirSync(file('e'));
+  fs.writeFileSync(selection, id('a'));
+  const original = fs.readdirSync(directory);
+  await assert.rejects(manager.pruneImports({ keep: [id('b'), 'spring'] }), TypeError);
+  await assert.rejects(manager.removeImport(id('a')), { message: 'Cannot remove the currently selected icon.' });
+  for (const digit of ['d', 'e', 'f']) assert.equal(await manager.removeImport(id(digit)), false);
+  assert.deepEqual(fs.readdirSync(directory), original);
+
+  const result = await manager.pruneImports({ keep: new Set([id('b'), id('0'), id('d')]) });
+  assert.deepEqual(result.removed, [id('c')]);
+  assert.deepEqual(result.kept.sort(), [id('a'), id('b')]);
+  assert.deepEqual(fs.readdirSync(directory), original.filter(entry => entry !== name('c')));
+  assert.equal(await manager.removeImport(id('b')), true);
+  assert.equal(await manager.removeImport(id('b')), false);
+  assert.equal(fs.readFileSync(selection, 'utf8'), id('a'));
+});
+
 test('macOS universal components load and share a validated, atomic preference', {
   skip: process.platform !== 'darwin',
 }, async (t) => {
@@ -121,6 +178,7 @@ test('macOS universal components load and share a validated, atomic preference',
   await icon.set(longID);
   assert.equal((await icon.init()).id, longID);
 
+  const spare = await icon.importIcon(path.join(assets, 'spring-macos.png'));
   const source = path.join(root, 'theme icon.png');
   run('/usr/bin/sips', ['-z', '7', '7', path.join(assets, 'spring.png'), '--out', source]);
   const imported = await icon.importIcon(source);
@@ -129,7 +187,18 @@ test('macOS universal components load and share a validated, atomic preference',
   assert.equal(await icon.get(), longID);
   assert.equal((await icon.list()).length, 50);
   fs.unlinkSync(source);
-  await icon.set(imported);
+  const pendingImport = icon.importIcon(path.join(assets, 'spring.png'));
+  const pendingSet = icon.set(imported);
+  const pendingRemoval = assert.rejects(icon.removeImport(imported), /Cannot remove the currently selected icon/);
+  const pendingPrune = icon.pruneImports();
+  const extra = await pendingImport;
+  await pendingSet;
+  await pendingRemoval;
+  const { kept, removed } = await pendingPrune;
+  assert.deepEqual(kept, [imported]);
+  assert.deepEqual(removed.sort(), [spare, extra].sort());
+  const copies = path.join(support, 'AppIcon', 'Imports');
+  assert.deepEqual(fs.readdirSync(copies), [imported.slice(7) + '.png']);
   assert.equal((await icon.init()).id, imported);
   assert.equal(dock.at(-1), 'imported');
   const selection = path.join(support, 'AppIcon', 'selection.txt');
