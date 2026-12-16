@@ -10,7 +10,7 @@ const { PLUGIN, HELPER, validateCatalog, checkAppId } = require('../lib/layout.c
 
 const usage = `Usage: electron-custom-app-icon --app-id com.example.App --icons ./icons --out ./native-icon [--arch universal|arm64|x64]
 
-Include default.png for reset. Each other PNG filename without its extension is a custom icon ID.
+Each PNG filename without its extension is a custom icon ID. default.png is not needed and is skipped.
 Run on macOS with Xcode or the Xcode Command Line Tools. The output directory must not exist.`;
 
 function run(tool, args) {
@@ -33,7 +33,7 @@ function build({ 'app-id': appId, icons, out, arch }) {
     .map(entry => {
       if (!entry.isFile()) throw new Error(`Expected a regular PNG file: ${entry.name}`);
       return entry.name;
-    }).sort();
+    }).filter(name => name.slice(0, -4) !== 'default').sort();
   const ids = images.map(name => name.slice(0, -4));
   validateCatalog(ids);
 

@@ -161,7 +161,8 @@ test('macOS universal components load and share a validated, atomic preference',
     app: { isPackaged: true, whenReady: async () => {}, dock: { setIcon: image => dock.push(image.id) } },
     nativeImage: {
       createFromPath: file => ({ id: path.basename(file, '.png'), isEmpty: () => !fs.existsSync(file) }),
-      createFromBuffer: bytes => ({ id: 'imported', isEmpty: () => !bytes.length })
+      createFromBuffer: bytes => ({ id: 'imported', isEmpty: () => !bytes.length }),
+      createEmpty: () => ({ id: 'native', isEmpty: () => true })
     },
     resourcesPath: path.join(contents, 'Resources'),
     enqueue: createQueue(),
@@ -173,8 +174,12 @@ test('macOS universal components load and share a validated, atomic preference',
     assert.equal(await icon.get(), id);
   }
   assert.deepEqual(dock, ids);
+  const resources = path.join(plugin, 'Contents', 'Resources');
+  assert.equal(fs.existsSync(path.join(resources, 'default.png')), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(resources, 'icons.json'), 'utf8')).includes('default'), false);
   await icon.reset();
   assert.equal(await icon.get(), 'default');
+  assert.equal(dock.at(-1), 'native');
   await icon.set(longID);
   assert.equal((await icon.init()).id, longID);
 

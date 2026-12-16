@@ -1,4 +1,4 @@
-/** A packaged PNG stem, an opaque imported ID (`import:<64-hex>`), or 'default' for reset. */
+/** A packaged PNG stem, an opaque imported ID (`import:<64-hex>`), or 'default' for the app's original icon. */
 export type IconID = string;
 
 export interface IconResult {
