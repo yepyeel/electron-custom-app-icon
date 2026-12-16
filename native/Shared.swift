@@ -31,11 +31,11 @@ struct IconStore {
         guard let url = plugin.url(forResource: "icons", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let names = try? JSONDecoder().decode([String].self, from: data),
-              names.contains("default"),
+              names.allSatisfy({ $0 == "default" || $0.lowercased() != "default" }),
               names.allSatisfy({ $0.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#,
                                           options: .regularExpression) != nil }),
               Set(names.map { $0.lowercased() }).count == names.count else { return nil }
-        ids = Set(names)
+        ids = Set(names).union(["default"])
         guard applicationID.utf8.count <= 200,
               applicationID.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z"#,
                                   options: .regularExpression) != nil else { return nil }

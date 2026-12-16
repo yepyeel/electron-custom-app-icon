@@ -10,7 +10,7 @@ const { validateCatalog } = require('../lib/layout.cjs');
 const { electronBuilderMacOptions } = require('../electron-builder.cjs');
 
 const appId = 'com.example.Test';
-const manifest = (hasHelper = true) => JSON.stringify({ version: 2, appId, icons: ['blue', 'purple', 'default'], hasHelper });
+const manifest = (hasHelper = true) => JSON.stringify({ version: 2, appId, icons: ['blue', 'purple'], hasHelper });
 const homes = [];
 test.after(() => { for (const home of homes) fs.rmSync(home, { recursive: true, force: true }); });
 
@@ -27,13 +27,16 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
   const saved = () => (fs.existsSync(selection) ? fs.readFileSync(selection, 'utf8') : null);
   const dependencies = {
     readCatalog: async (file) => (file.endsWith('/ElectronCustomAppIcon.docktileplugin/Contents/Resources/manifest.json')
-      ? manifest() : JSON.stringify(['blue', 'purple', 'default'])),
+      ? manifest() : JSON.stringify(['blue', 'purple'])),
     app: {
       isPackaged: true,
       dock: { setIcon: (image) => log.push(['Dock', image.path.split('/').at(-1)]) },
       whenReady: async () => {}
     },
-    nativeImage: { createFromPath: (path) => ({ path, isEmpty: () => false }) },
+    nativeImage: {
+      createFromPath: (path) => ({ path, isEmpty: () => false }),
+      createEmpty: () => ({ path: 'native', isEmpty: () => true })
+    },
     resourcesPath: '/Applications/Test.app/Contents/Resources',
     enqueue,
     finder,
@@ -57,8 +60,10 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
   return { log, dependencies, icon: createManager(dependencies), save, saved, store };
 }
 
-test('catalog rejects ambiguous, missing or path-like entries', () => {
-  assert.throws(() => validateCatalog(['spring']), /default.png/);
+test('catalog reserves default and rejects ambiguous or path-like entries', () => {
+  assert.deepEqual([...validateCatalog(['spring'])], ['spring', 'default']);
+  assert.deepEqual([...validateCatalog(['default', 'spring'])], ['default', 'spring']);
+  assert.throws(() => validateCatalog(['Default']), /reserved/);
   assert.throws(() => validateCatalog(['default', 'Spring', 'spring']), /Duplicate/);
   for (const id of ['../file', 'bad\n', '', 'x'.repeat(129), null]) {
     assert.throws(() => validateCatalog(['default', id]), TypeError);
@@ -123,7 +128,7 @@ test('calls across managers preserve order and a rejected call does not poison t
   assert.equal(await icon.get(), 'default');
   assert.deepEqual(log, [
     ['set', 'purple', '--finder'], ['Dock', 'purple.png'],
-    ['set', 'default', '--finder'], ['Dock', 'default.png']
+    ['set', 'default', '--finder'], ['Dock', 'native']
   ]);
 });
 
@@ -142,7 +147,7 @@ test('Finder failure still updates the running Dock, including on reset', async 
   assert.equal(await icon.get(), 'default');
   assert.deepEqual(log, [
     ['set', 'blue', '--finder'], ['Dock', 'blue.png'],
-    ['set', 'default', '--finder'], ['Dock', 'default.png']
+    ['set', 'default', '--finder'], ['Dock', 'native']
   ]);
 });
 
@@ -211,7 +216,7 @@ test('Dock-only mode writes atomically and notifies the plug-in without the help
   assert.equal(fs.statSync(path.join(store, 'selection.txt')).mode & 0o777, 0o600);
   assert.deepEqual(await icon.reset(), { id: 'default', finderUpdated: null });
   assert.equal(await icon.get(), 'default');
-  assert.deepEqual(log, [['notify', 'blue'], ['Dock', 'blue.png'], ['notify', 'default'], ['Dock', 'default.png']]);
+  assert.deepEqual(log, [['notify', 'blue'], ['Dock', 'blue.png'], ['notify', 'default'], ['Dock', 'native']]);
 
   fs.chmodSync(store, 0o500);
   try {
