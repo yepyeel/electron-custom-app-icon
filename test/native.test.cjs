@@ -23,9 +23,9 @@ test('invalid imports and failed publication leave no partial icons', async t =>
   const directory = path.join(root, 'Library', 'Application Support', 'ai.test.imports', 'AppIcon', 'Imports');
   const manager = createManager({
     app: { isPackaged: true, dock: {}, whenReady: async () => {} },
-    resourcesPath: root, enqueue: createQueue(), home: root,
-    readCatalog: async file => file.endsWith('Info.plist')
-      ? '<key>ElectronCustomAppIconApplicationIdentifier</key><string>ai.test.imports</string>'
+    resourcesPath: root, enqueue: createQueue(), home: root, readBundleId: async () => 'ai.test.imports',
+    readCatalog: async file => file.endsWith('manifest.json')
+      ? '{"version":2,"appId":"ai.test.imports","icons":["default"],"hasHelper":false}'
       : '["default"]',
     run: async () => assert.fail('Dock-only imports must not invoke the helper'),
     nativeImage: { createFromBuffer: bytes => ({ isEmpty: () => !bytes.equals(png) }) }
@@ -71,6 +71,10 @@ test('macOS universal components load and share a validated, atomic preference',
   run(process.execPath, [build, '--app-id', bundleId, '--icons', assets, '--out', dockOnly,
     '--arch', process.arch === 'arm64' ? 'arm64' : 'x64']);
   assert.deepEqual(fs.readdirSync(dockOnly), [PLUGIN]);
+  const manifestOf = dir => JSON.parse(fs.readFileSync(path.join(dir, PLUGIN, 'Contents', 'Resources', 'manifest.json')));
+  const catalog = JSON.parse(fs.readFileSync(path.join(dockOnly, PLUGIN, 'Contents', 'Resources', 'icons.json')));
+  assert.deepEqual(manifestOf(dockOnly), { version: 2, appId: bundleId, icons: catalog, hasHelper: false });
+  assert.equal(manifestOf(output).hasHelper, true);
   const contents = path.join(root, 'Fixture.app', 'Contents');
   const plugin = path.join(contents, 'PlugIns', PLUGIN);
   const helper = path.join(contents, 'Helpers', HELPER);

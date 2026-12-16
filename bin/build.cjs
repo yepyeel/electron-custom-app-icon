@@ -65,6 +65,8 @@ function build({ 'app-id': appId, icons, out, arch, finder }) {
     }
 
     fs.writeFileSync(path.join(resources, 'icons.json'), JSON.stringify(ids));
+    fs.writeFileSync(path.join(resources, 'manifest.json'),
+      JSON.stringify({ version: 2, appId, icons: ids, hasHelper: Boolean(finder) }));
 
     const plug = path.join(work, 'IconTilePlugin.swift');
     fs.writeFileSync(plug, fs.readFileSync(path.join(source, 'IconTilePlugin.swift'), 'utf8')

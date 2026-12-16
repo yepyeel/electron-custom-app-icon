@@ -10,9 +10,7 @@ const { validateCatalog } = require('../lib/layout.cjs');
 const { electronBuilderMacOptions } = require('../electron-builder.cjs');
 
 const appId = 'com.example.Test';
-const plist = `<plist><dict>
-  <key>ElectronCustomAppIconApplicationIdentifier</key><string>${appId}</string>
-</dict></plist>`;
+const manifest = (hasHelper = true) => JSON.stringify({ version: 2, appId, icons: ['blue', 'purple', 'default'], hasHelper });
 const homes = [];
 test.after(() => { for (const home of homes) fs.rmSync(home, { recursive: true, force: true }); });
 
@@ -28,8 +26,8 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
   };
   const saved = () => (fs.existsSync(selection) ? fs.readFileSync(selection, 'utf8') : null);
   const dependencies = {
-    readCatalog: async (file) => (file.endsWith('/ElectronCustomAppIcon.docktileplugin/Contents/Info.plist')
-      ? plist : JSON.stringify(['blue', 'purple', 'default'])),
+    readCatalog: async (file) => (file.endsWith('/ElectronCustomAppIcon.docktileplugin/Contents/Resources/manifest.json')
+      ? manifest() : JSON.stringify(['blue', 'purple', 'default'])),
     app: {
       isPackaged: true,
       dock: { setIcon: (image) => log.push(['Dock', image.path.split('/').at(-1)]) },
@@ -41,6 +39,10 @@ function setup({ finder = false, enqueue = createQueue() } = {}) {
     finder,
     home,
     checkHelper: async () => {},
+    readBundleId: async (file) => {
+      assert.equal(file, '/Applications/Test.app/Contents/Info.plist');
+      return appId;
+    },
     postNotification: (name, info, immediate) => {
       assert.deepEqual([name, info, immediate], [`${appId}.electron-custom-app-icon.changed`, {}, true]);
       log.push(['notify', saved()]);
@@ -206,6 +208,7 @@ test('Dock-only mode writes atomically and notifies the plug-in without the help
   fs.writeFileSync(path.join(store, 'finder-sync.txt'), 'stale');
   assert.deepEqual(await dockOnly.set('blue'), { id: 'blue', finderUpdated: null });
   assert.deepEqual(fs.readdirSync(store), ['selection.txt']);
+  assert.equal(fs.statSync(path.join(store, 'selection.txt')).mode & 0o777, 0o600);
   assert.deepEqual(await icon.reset(), { id: 'default', finderUpdated: null });
   assert.equal(await icon.get(), 'default');
   assert.deepEqual(log, [['notify', 'blue'], ['Dock', 'blue.png'], ['notify', 'default'], ['Dock', 'default.png']]);
@@ -233,11 +236,28 @@ test('Finder mode requires a packaged helper before making changes', async () =>
   assert.deepEqual(log, []);
 });
 
-test('a plug-in without an application identifier is rejected', async () => {
+test('a missing or outdated manifest asks for a rebuild', async () => {
   const { dependencies } = setup();
+  for (const text of ['not json', '{"version":1}', JSON.stringify({ version: 2, appId: '../x', hasHelper: false })]) {
+    const icon = createManager({ ...dependencies, readCatalog: async (file) =>
+      file.endsWith('manifest.json') ? text : '["default"]' });
+    await assert.rejects(icon.get(), /Rebuild the native components|bundle identifier/);
+  }
+});
+
+test('Finder mode rejects a build made without --finder', async () => {
+  const { dependencies, log } = setup({ finder: true });
   const icon = createManager({ ...dependencies, readCatalog: async (file) =>
-    file.endsWith('Info.plist') ? '<plist><dict/></plist>' : '["default"]' });
-  await assert.rejects(icon.get(), /Rebuild the Dock plug-in/);
+    file.endsWith('manifest.json') ? manifest(false) : '["blue","default"]' });
+  await assert.rejects(icon.set('blue'), /build with --finder/);
+  assert.deepEqual(log, []);
+});
+
+test('a plug-in copied from another app never touches that app\'s selection', async () => {
+  const { dependencies, store } = setup();
+  const icon = createManager({ ...dependencies, readBundleId: async () => 'com.example.Test.beta' });
+  await assert.rejects(icon.set('blue'), /different app ID/);
+  assert.equal(fs.existsSync(store), false);
 });
 
 test('npm entry works through ESM and packaging leaves executable components outside ASAR', async () => {

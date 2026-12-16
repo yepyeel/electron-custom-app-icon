@@ -23,7 +23,8 @@ final class IconTilePlugin: NSObject, NSDockTilePlugIn {
         center.removeObserver(self)
         tile = dockTile
         guard dockTile != nil, let store else { return }
-        center.addObserver(self, selector: #selector(changed(_:)), name: store.changed, object: nil)
+        center.addObserver(self, selector: #selector(changed(_:)), name: store.changed, object: nil,
+                           suspensionBehavior: .deliverImmediately)
         render()
     }
 
