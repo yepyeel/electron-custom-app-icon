@@ -1,6 +1,6 @@
 {
   "name": "electron-custom-app-icon",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Persistent macOS app icons for packaged Electron apps",
   "license": "MIT",
   "repository": {
