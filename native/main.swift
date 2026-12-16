@@ -86,12 +86,12 @@ case .imports:
 case .get:
     if let choice = readChoice() { print(choice.rawValue) }
 case .set(let choice, let finder):
-    let image = validatedImage(for: choice)
+    let image = choice.isDefault ? nil : validatedImage(for: choice)
     do { try store.save(choice) }
     catch { fail(74, "Cannot save the icon selection: \(error.localizedDescription)") }
     store.notify()
     if finder {
-        applyFinder(choice.isDefault ? nil : image,
+        applyFinder(image,
                     stamp: choice.isDefault ? nil : stamp(for: choice))
     } else {
         store.invalidateFinderStamp()
