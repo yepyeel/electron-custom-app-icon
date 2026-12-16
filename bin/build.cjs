@@ -10,7 +10,7 @@ const { PLUGIN, HELPER, validateCatalog, checkAppId } = require('../lib/layout.c
 
 const usage = `Usage: electron-custom-app-icon --app-id com.example.App --icons ./icons --out ./native-icon [--arch universal|arm64|x64]
 
-Include default.png for reset. Each other PNG filename without its extension is a custom icon ID.
+Each PNG filename without its extension is a custom icon ID.
 Run on macOS with Xcode or the Xcode Command Line Tools. The output directory must not exist.`;
 
 function run(tool, args) {

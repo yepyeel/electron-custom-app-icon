@@ -61,7 +61,7 @@ test('macOS universal components load and share a validated, atomic preference',
   fs.mkdirSync(assets);
   const longID = 'x'.repeat(128);
   const ids = ['spring', 'spring-macos', longID, ...Array.from({ length: 47 }, (_, i) => `theme-${i}`)];
-  for (const id of [...ids, 'default']) fs.writeFileSync(path.join(assets, `${id}.png`), png);
+  for (const id of ids) fs.writeFileSync(path.join(assets, `${id}.png`), png);
   run('/usr/bin/sips', ['-z', '4', '4', path.join(assets, 'spring-macos.png')]);
   fs.writeFileSync(path.join(assets, 'notes.txt'), 'ignored');
 
@@ -104,7 +104,8 @@ test('macOS universal components load and share a validated, atomic preference',
     app: { isPackaged: true, whenReady: async () => {}, dock: { setIcon: image => dock.push(image.id) } },
     nativeImage: {
       createFromPath: file => ({ id: path.basename(file, '.png'), isEmpty: () => !fs.existsSync(file) }),
-      createFromBuffer: bytes => ({ id: 'imported', isEmpty: () => !bytes.length })
+      createFromBuffer: bytes => ({ id: 'imported', isEmpty: () => !bytes.length }),
+      createEmpty: () => ({ id: 'native', isEmpty: () => true })
     },
     resourcesPath: path.join(contents, 'Resources'),
     enqueue: createQueue(),
@@ -116,8 +117,10 @@ test('macOS universal components load and share a validated, atomic preference',
     assert.equal(await icon.get(), id);
   }
   assert.deepEqual(dock, ids);
+  assert.equal(fs.existsSync(path.join(plugin, 'Contents', 'Resources', 'default.png')), false);
   await icon.reset();
   assert.equal(await icon.get(), 'default');
+  assert.equal(dock.at(-1), 'native');
   await icon.set(longID);
   assert.equal((await icon.init()).id, longID);
 
