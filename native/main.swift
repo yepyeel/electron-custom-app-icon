@@ -10,13 +10,13 @@ enum Operation {
     case set(IconChoice, finder: Bool)
     case sync(IconChoice)
 
-    init?(arguments: [String]) {
+    init?(arguments: [String], store: IconStore) {
         switch arguments {
         case ["get"]: self = .get
         default:
-            guard arguments.count >= 2, let choice = IconChoice(rawValue: arguments[1])
+            guard arguments.count >= 2, let choice = store.choice(for: arguments[1])
             else { return nil }
-            if arguments.count == 2, arguments[0] == "sync", choice != .original {
+            if arguments.count == 2, arguments[0] == "sync", !choice.isDefault {
                 self = .sync(choice)
             } else if arguments.count == 3, arguments[0] == "set",
                       ["--dock-only", "--finder"].contains(arguments[2]) {
@@ -28,10 +28,6 @@ enum Operation {
     }
 }
 
-guard let operation = Operation(arguments: Array(CommandLine.arguments.dropFirst())) else {
-    fail(64, "Expected get, set <id> (--dock-only|--finder), or sync <custom-id>.")
-}
-
 guard let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
     fail(65, "Cannot locate the installed helper.")
 }
@@ -40,12 +36,17 @@ let contents = helpers.deletingLastPathComponent()
 let appURL = contents.deletingLastPathComponent()
 guard helpers.lastPathComponent == "Helpers", contents.lastPathComponent == "Contents",
       appURL.pathExtension == "app", let app = Bundle(url: appURL),
-      let id = app.bundleIdentifier, let store = IconStore(applicationID: id),
+      let id = app.bundleIdentifier,
       app.object(forInfoDictionaryKey: "NSDockTilePlugIn") as? String == IconStore.pluginName,
       let plugin = Bundle(url: contents.appendingPathComponent("PlugIns/\(IconStore.pluginName)")),
       plugin.bundleIdentifier == id + IconStore.pluginIDSuffix,
-      plugin.object(forInfoDictionaryKey: IconStore.applicationIDKey) as? String == id else {
+      plugin.object(forInfoDictionaryKey: IconStore.applicationIDKey) as? String == id,
+      let store = IconStore(applicationID: id, plugin: plugin) else {
     fail(65, "The helper and matching Dock plug-in must be installed inside the registered app.")
+}
+
+guard let operation = Operation(arguments: Array(CommandLine.arguments.dropFirst()), store: store) else {
+    fail(64, "Expected get, set <id> (--dock-only|--finder), or sync <custom-id>.")
 }
 
 func readChoice() -> IconChoice? {
@@ -86,8 +87,8 @@ case .set(let choice, let finder):
     catch { fail(74, "Cannot save the icon selection: \(error.localizedDescription)") }
     store.notify()
     if finder {
-        applyFinder(choice == .original ? nil : image,
-                    stamp: choice == .original ? nil : stamp(for: choice))
+        applyFinder(choice.isDefault ? nil : image,
+                    stamp: choice.isDefault ? nil : stamp(for: choice))
     } else {
         store.invalidateFinderStamp()
     }

@@ -1,10 +1,12 @@
 import AppKit
 
-enum IconChoice: String {
-    case blue, purple, original = "default"
+struct IconChoice: Equatable {
+    let rawValue: String
+    var isDefault: Bool { rawValue == "default" }
 
     func image(in bundle: Bundle) -> NSImage? {
-        guard let url = bundle.url(forResource: rawValue, withExtension: "png"),
+        // Bundle resource lookup can substitute a different ID like "spring-macos".
+        guard let url = bundle.resourceURL?.appendingPathComponent(rawValue + ".png"),
               let image = NSImage(contentsOf: url), image.isValid else { return nil }
         return image
     }
@@ -17,8 +19,17 @@ struct IconStore {
 
     let directory: URL
     let changed: Notification.Name
+    private let ids: Set<String>
 
-    init?(applicationID: String) {
+    init?(applicationID: String, plugin: Bundle) {
+        guard let url = plugin.url(forResource: "icons", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let names = try? JSONDecoder().decode([String].self, from: data),
+              names.contains("default"),
+              names.allSatisfy({ $0.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#,
+                                          options: .regularExpression) != nil }),
+              Set(names.map { $0.lowercased() }).count == names.count else { return nil }
+        ids = Set(names)
         guard applicationID.utf8.count <= 200,
               applicationID.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z"#,
                                   options: .regularExpression) != nil else { return nil }
@@ -32,6 +43,10 @@ struct IconStore {
     private var selectionFile: URL { directory.appendingPathComponent("selection.txt") }
     private var finderStamp: URL { directory.appendingPathComponent("finder-sync.txt") }
 
+    func choice(for id: String) -> IconChoice? {
+        ids.contains(id) ? IconChoice(rawValue: id) : nil
+    }
+
     func read() throws -> IconChoice? {
         let file: FileHandle
         do {
@@ -41,9 +56,9 @@ struct IconStore {
             return nil
         }
         defer { try? file.close() }
-        guard let bytes = try file.read(upToCount: 8),
-              let id = String(data: bytes, encoding: .utf8) else { return nil }
-        return IconChoice(rawValue: id)
+        guard let bytes = try file.read(upToCount: 129),
+              let id = String(data: bytes, encoding: .ascii) else { return nil }
+        return choice(for: id)
     }
 
     func save(_ choice: IconChoice) throws {

@@ -29,15 +29,19 @@ instance.setDockTile(tile)
 guard let originalImage = (tile.contentView as? NSImageView)?.image else {
     fatalError("Plug-in did not read and render the saved choice at load time")
 }
-try change(to: "purple")
+try change(to: "spring")
 waitFor {
     guard let image = (tile.contentView as? NSImageView)?.image else { return false }
     return image !== originalImage
 }
+let spring = (tile.contentView as! NSImageView).image!
+precondition(spring.representations.first?.pixelsWide == 1, "spring-macos overrode spring")
+try change(to: "spring-macos")
+waitFor { (tile.contentView as? NSImageView)?.image?.representations.first?.pixelsWide == 4 }
 try change(to: "default")
 waitFor { tile.contentView == nil }
 instance.setDockTile(nil)
-try change(to: "blue")
+try change(to: "theme-42")
 RunLoop.main.run(until: Date().addingTimeInterval(0.15))
 precondition(tile.contentView == nil, "Detached Dock tile received a notification")
 try change(to: "default")

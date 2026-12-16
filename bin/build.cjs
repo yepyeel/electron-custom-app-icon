@@ -6,11 +6,11 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { PLUGIN, HELPER, ICON_IDS, checkAppId } = require('../lib/layout.cjs');
+const { PLUGIN, HELPER, validateCatalog, checkAppId } = require('../lib/layout.cjs');
 
 const usage = `Usage: electron-custom-app-icon --app-id com.example.App --icons ./icons --out ./native-icon [--arch universal|arm64|x64]
 
-The icons directory must contain blue.png, purple.png, and default.png.
+Include default.png for reset. Each other PNG filename without its extension is a custom icon ID.
 Run on macOS with Xcode or the Xcode Command Line Tools. The output directory must not exist.`;
 
 function run(tool, args) {
@@ -27,6 +27,15 @@ function build({ 'app-id': appId, icons, out, arch }) {
   const slices = { universal: ['arm64', 'x86_64'], arm64: ['arm64'], x64: ['x86_64'] };
   if (!Object.hasOwn(slices, arch)) throw new Error('Expected --arch universal, arm64, or x64.');
   if (process.platform !== 'darwin') throw new Error('Building the icon components requires macOS.');
+
+  const images = fs.readdirSync(icons, { withFileTypes: true })
+    .filter(entry => /\.png$/i.test(entry.name))
+    .map(entry => {
+      if (!entry.isFile()) throw new Error(`Expected a regular PNG file: ${entry.name}`);
+      return entry.name;
+    }).sort();
+  const ids = images.map(name => name.slice(0, -4));
+  validateCatalog(ids);
 
   const source = path.join(__dirname, '..', 'native');
   const shared = path.join(source, 'Shared.swift');
@@ -46,14 +55,16 @@ function build({ 'app-id': appId, icons, out, arch }) {
     const binaryDir = path.join(contents, 'MacOS');
     fs.mkdirSync(resources, { recursive: true });
     fs.mkdirSync(binaryDir, { recursive: true });
-    for (const id of ICON_IDS) {
-      const imagePath = path.resolve(icons, `${id}.png`);
+    for (const [index, id] of ids.entries()) {
+      const imagePath = path.resolve(icons, images[index]);
       const resourcePath = path.join(resources, `${id}.png`);
       fs.copyFileSync(imagePath, resourcePath);
       if (!/^\s*format:\s*png\s*$/m.test(run('/usr/bin/sips', ['-g', 'format', resourcePath]))) {
         throw new Error(`Expected a PNG file at ${imagePath}.`);
       }
     }
+
+    fs.writeFileSync(path.join(resources, 'icons.json'), JSON.stringify(ids));
 
     const plug = path.join(work, 'IconTilePlugin.swift');
     fs.writeFileSync(plug, fs.readFileSync(path.join(source, 'IconTilePlugin.swift'), 'utf8')

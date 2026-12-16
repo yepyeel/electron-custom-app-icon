@@ -1,4 +1,5 @@
-export type IconID = 'blue' | 'purple' | 'default';
+/** A packaged PNG filename without its extension, or 'default' for reset. */
+export type IconID = string;
 
 export interface IconResult {
   id: IconID;
@@ -7,6 +8,8 @@ export interface IconResult {
 }
 
 export interface AppIconManager {
+  /** Custom icon IDs in the packaged catalog, excluding the reserved 'default'. */
+  list(): Promise<IconID[]>;
   /** The persisted selection, or null when no valid selection exists. */
   get(): Promise<IconID | null>;
   /** Restore a custom icon without creating a preference on first launch. */

@@ -20,12 +20,14 @@ npm install electron-custom-app-icon
 
 ### 1. Prepare the icons
 
-Create an `icons/` directory in your project. Use transparent 1024 × 1024 PNGs for best results.
+Supply your own images in `icons/`. The build registers each PNG directly in this directory by filename, without the extension. For example, `spring.png` becomes `spring`. Include **one required `default.png`** for reset in addition to your custom icons. With 50 custom PNGs plus `default.png`, the picker can offer 50 choices.
+
+IDs are case-sensitive and must contain 1–128 ASCII letters, digits, underscores or hyphens. Names that differ only by case are rejected. Use regular files, not symlinks. Transparent 1024 × 1024 PNGs are recommended.
 
 | File | Purpose |
 | --- | --- |
-| `icons/blue.png` | Custom icon for `blue` |
-| `icons/purple.png` | Custom icon for `purple` |
+| `icons/spring.png` | Custom icon for `spring` |
+| `icons/winter-2026.png` | Custom icon for `winter-2026` |
 | `icons/default.png` | Running Dock icon after reset; match your app's original icon |
 
 ### 2. Build the native components
@@ -36,7 +38,7 @@ Replace `com.example.IconDemo` in both examples below with your packaged app's `
 npx electron-custom-app-icon --app-id com.example.IconDemo --icons ./icons --out ./native-icon
 ```
 
-The output directory must not already exist. The default build includes Apple Silicon and Intel. For a single architecture, add `--arch arm64` or `--arch x64`.
+Rebuild the native components whenever icons change or when upgrading from 0.1.0. The existing `blue.png` and `purple.png` names still work. The output directory must not already exist. The default build includes Apple Silicon and Intel. For a single architecture, add `--arch arm64` or `--arch x64`.
 
 ### 3. Configure electron-builder
 
@@ -56,7 +58,7 @@ module.exports = {
 };
 ```
 
-If you already set `mac.extraFiles` or `mac.extendInfo`, merge their entries rather than replacing either setting. The output places the plug-in and its three PNGs in `Contents/PlugIns/ElectronCustomAppIcon.docktileplugin` and the helper in `Contents/Helpers/electron-custom-app-icon`. Do not put them in `app.asar`.
+If you already set `mac.extraFiles` or `mac.extendInfo`, merge their entries rather than replacing either setting. The output places the plug-in and its PNGs and generated `icons.json` catalog in `Contents/PlugIns/ElectronCustomAppIcon.docktileplugin` and the helper in `Contents/Helpers/electron-custom-app-icon`. Do not put them in `app.asar`.
 
 ### 4. Restore the icon at startup
 
@@ -67,6 +69,7 @@ import { createAppIconManager } from 'electron-custom-app-icon';
 
 const appIcon = createAppIconManager();
 await appIcon.init();
+const choices = await appIcon.list(); // e.g. ['spring', 'winter-2026']
 const selection = await appIcon.get(); // null if no valid choice is saved
 ```
 
@@ -77,8 +80,8 @@ For CommonJS, use `const { createAppIconManager } = require('electron-custom-app
 Call one of these methods in response to a user action, not on every launch:
 
 ```js
-// When the user chooses purple:
-const result = await appIcon.set('purple'); // { id: 'purple', finderUpdated: null }
+// When the user chooses spring:
+const result = await appIcon.set('spring'); // { id: 'spring', finderUpdated: null }
 ```
 
 ```js
@@ -90,9 +93,10 @@ await appIcon.reset();
 
 | Method | Behavior |
 | --- | --- |
+| `list()` | Returns the packaged custom IDs, excluding `default`, for your picker. |
 | `init()` | Restores a saved custom choice and returns its result. Otherwise returns `null` without writing a preference or changing Finder. |
-| `get()` | Returns `'blue'`, `'purple'`, `'default'`, or `null` if no valid selection exists. Read errors reject the promise. |
-| `set(id)` | Saves one of the three IDs, updates the running Dock tile, and returns `{ id, finderUpdated }`. |
+| `get()` | Returns the saved ID (including `default`), or `null` if missing or no longer packaged. Read errors reject the promise. |
+| `set(id)` | Rejects unregistered IDs. Saves a packaged ID, updates the running Dock tile, and returns `{ id, finderUpdated }`. |
 | `reset()` | Equivalent to `set('default')`. Call again to retry a failed Finder reset. |
 
 To also update Finder, use `createAppIconManager({ finder: true })` with the user's consent. **This can affect signature verification and remove a user-set icon on reset.** See [Persistence and release checks](#persistence-and-release-checks).
@@ -101,7 +105,7 @@ To also update Finder, use `createAppIconManager({ finder: true })` with the use
 
 A timed-out `set()` rejects even if the helper saved the selection. Check `error.savedSelection` if present, or call `get()`, before retrying.
 
-The queue serializes operations within the main process; use Electron's single-instance lock if your app can otherwise run multiple main processes at once. If using a renderer settings screen, allow only the three IDs through a narrow preload API, verify the IPC sender in the main process, and keep the Finder opt-in and all paths under main-process control. Never accept renderer-supplied paths.
+The queue serializes operations within the main process; use Electron's single-instance lock if your app can otherwise run multiple main processes at once. If using a renderer settings screen, allow only packaged IDs through a narrow preload API, verify the IPC sender in the main process, and keep the Finder opt-in and all paths under main-process control. Never accept renderer-supplied paths.
 
 ## Persistence and release checks
 
