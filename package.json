@@ -1,17 +1,26 @@
 {
   "name": "electron-custom-app-icon",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Persistent macOS app icons for packaged Electron apps",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/yepyeel/electron-custom-app-icon.git"
   },
-  "keywords": ["electron", "macos", "dock", "finder", "app-icon"],
+  "keywords": [
+    "electron",
+    "macos",
+    "dock",
+    "finder",
+    "app-icon"
+  ],
   "main": "./index.cjs",
   "types": "./index.d.ts",
   "exports": {
-    ".": { "types": "./index.d.ts", "default": "./index.cjs" },
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.cjs"
+    },
     "./electron-builder": {
       "types": "./electron-builder.d.ts",
       "default": "./electron-builder.cjs"
@@ -35,9 +44,20 @@
     "signing.cjs",
     "signing.d.ts"
   ],
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "test": "node --test",
     "test:macos": "node --test --test-name-pattern='macOS' test/native.test.cjs"
-  }
+  },
+  "directories": {
+    "lib": "lib",
+    "test": "test"
+  },
+  "author": "",
+  "bugs": {
+    "url": "https://github.com/yepyeel/electron-custom-app-icon/issues"
+  },
+  "homepage": "https://github.com/yepyeel/electron-custom-app-icon#readme"
 }

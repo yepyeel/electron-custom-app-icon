@@ -16,6 +16,11 @@ npm install electron-custom-app-icon
 - **Runtime:** macOS 12 or later, subject to your Electron version's minimum.
 - **Distribution:** Direct distribution only. App Sandbox and Mac App Store builds are not supported.
 
+## Upgrading from 0.2.0 to 0.3.0
+
+- **Dock-only (default):** The existing `init()`, `list()`, `get()`, `set()`, `reset()`, and `importIcon()` signatures are unchanged. The only new manager methods are `removeImport()` and `pruneImports()`. You can leave an existing `icons/default.png` in place; the build skips it, and new projects do not need one. Run `npx electron-custom-app-icon ...` again with a fresh output directory to rebuild the Dock plug-in without the unused Finder helper.
+- **Finder sync (`{ finder: true }`):** Rebuild with `--finder` and package the generated helper. If the helper is missing, `init()` and `set()` reject with an error telling you to build with `--finder` and package it.
+
 ## Usage
 
 ### 1. Prepare the icons
